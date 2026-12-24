@@ -1,0 +1,144 @@
+/**
+ * TOSCHAFF dashboard gateway.
+ * Deploy this project as a Web App that executes as the owner.
+ * Set Script Property DASHBOARD_GATEWAY_TOKEN before deployment.
+ */
+const DASHBOARD_SHEET_ID = '1f3hUvWaA9QM3T0WWjPX2cgPEXMesmmDIUX90UqBU1vY';
+const DASHBOARD_SHEET_NAME = 'Tóm tắt';
+const DASHBOARD_TIMEZONE = 'Asia/Ho_Chi_Minh';
+
+function doGet(e) {
+  const expectedToken = PropertiesService.getScriptProperties().getProperty('DASHBOARD_GATEWAY_TOKEN');
+  const suppliedToken = String(e?.parameter?.token || '');
+  if (!expectedToken || suppliedToken !== expectedToken) {
+    return jsonOutput({ ok: false, error: 'Unauthorized.' });
+  }
+
+  const start = String(e.parameter.start || '');
+  const end = String(e.parameter.end || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || start > end) {
+    return jsonOutput({ ok: false, error: 'Khoảng ngày không hợp lệ.' });
+  }
+
+  try {
+    const sheet = SpreadsheetApp.openById(DASHBOARD_SHEET_ID).getSheetByName(DASHBOARD_SHEET_NAME);
+    if (!sheet) throw new Error('Không tìm thấy tab ' + DASHBOARD_SHEET_NAME);
+
+    const lastRow = sheet.getLastRow();
+    const rows = lastRow < 2 ? [] : sheet.getRange(2, 1, lastRow - 1, 15).getValues();
+    const updatedAt = rows.length ? formatUpdatedAt(rows[0][0]) : null;
+    const rangeLength = Math.round((Date.parse(end + 'T00:00:00Z') - Date.parse(start + 'T00:00:00Z')) / 86400000) + 1;
+    const previousEnd = addDays(start, -1);
+    const previousStart = addDays(previousEnd, -(rangeLength - 1));
+    const currentByDate = {};
+    const previousByDate = {};
+    let latestOrderDate = null;
+
+    rows.forEach(row => {
+      const status = String(row[2] == null ? '' : row[2]).trim().toLocaleLowerCase('vi');
+      if (status === 'đã hủy') return;
+
+      const date = dateKey(row[1]);
+      if (!date) return;
+      if (!latestOrderDate || date > latestOrderDate) latestOrderDate = date;
+
+      let bucket = null;
+      if (date >= start && date <= end) bucket = currentByDate;
+      else if (date >= previousStart && date <= previousEnd) bucket = previousByDate;
+      if (!bucket) return;
+
+      const item = bucket[date] || { date: date, orders: 0, orderValue: 0, estimatedCommission: 0 };
+      item.orders += numeric(row[10]); // K: Đơn hàng
+      item.orderValue += numeric(row[11]); // L: Giá trị đơn hàng (₫)
+      item.estimatedCommission += numeric(row[14]); // O: Tổng hoa hồng sản phẩm (₫)
+      bucket[date] = item;
+    });
+
+    const days = Object.keys(currentByDate).sort().map(date => currentByDate[date]);
+    const previousDays = Object.keys(previousByDate).map(date => previousByDate[date]);
+    const totals = sumDays(days);
+    const previousTotals = sumDays(previousDays);
+    totals.estimatedRate = totals.orderValue ? totals.estimatedCommission / totals.orderValue : 0;
+    previousTotals.estimatedRate = previousTotals.orderValue
+      ? previousTotals.estimatedCommission / previousTotals.orderValue
+      : 0;
+
+    return jsonOutput({
+      ok: true,
+      start: start,
+      end: end,
+      updatedAt: updatedAt,
+      latestOrderDate: latestOrderDate,
+      totals: totals,
+      previousStart: previousStart,
+      previousEnd: previousEnd,
+      changes: {
+        orders: relativeChange(totals.orders, previousTotals.orders),
+        orderValue: relativeChange(totals.orderValue, previousTotals.orderValue),
+        estimatedCommission: relativeChange(totals.estimatedCommission, previousTotals.estimatedCommission),
+        estimatedRate: relativeChange(totals.estimatedRate, previousTotals.estimatedRate)
+      },
+      days: days
+    });
+  } catch (error) {
+    console.error(error);
+    return jsonOutput({ ok: false, error: 'Không đọc được dữ liệu tab Tóm tắt.' });
+  }
+}
+
+function jsonOutput(value) {
+  return ContentService.createTextOutput(JSON.stringify(value))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function dateKey(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, DASHBOARD_TIMEZONE, 'yyyy-MM-dd');
+  }
+  if (typeof value === 'number' && isFinite(value)) {
+    const date = new Date(Date.UTC(1899, 11, 30) + Math.round(value * 86400000));
+    return Utilities.formatDate(date, 'UTC', 'yyyy-MM-dd');
+  }
+  const text = String(value == null ? '' : value).trim();
+  let match = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (match) return match[1] + '-' + pad2(match[2]) + '-' + pad2(match[3]);
+  match = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (match) return match[3] + '-' + pad2(match[1]) + '-' + pad2(match[2]);
+  return null;
+}
+
+function formatUpdatedAt(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, DASHBOARD_TIMEZONE, 'dd-MM-yyyy HH:mm:ss');
+  }
+  return value == null || value === '' ? null : String(value);
+}
+
+function numeric(value) {
+  if (typeof value === 'number' && isFinite(value)) return value;
+  if (value == null || value === '') return 0;
+  const parsed = Number(String(value).replace(/,/g, '').replace(/₫/g, '').trim());
+  return isFinite(parsed) ? parsed : 0;
+}
+
+function sumDays(days) {
+  return days.reduce((sum, item) => ({
+    orders: sum.orders + item.orders,
+    orderValue: sum.orderValue + item.orderValue,
+    estimatedCommission: sum.estimatedCommission + item.estimatedCommission
+  }), { orders: 0, orderValue: 0, estimatedCommission: 0 });
+}
+
+function relativeChange(current, previous) {
+  return previous ? (current - previous) / Math.abs(previous) : null;
+}
+
+function addDays(isoDate, amount) {
+  const date = new Date(isoDate + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() + amount);
+  return Utilities.formatDate(date, 'UTC', 'yyyy-MM-dd');
+}
+
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
