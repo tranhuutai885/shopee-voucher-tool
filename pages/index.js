@@ -1,38 +1,55 @@
 import Head from 'next/head';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 const urlPattern = /https?:\/\/[^\s<>"'`]+/gi;
-const trimUrl = (value) => value.replace(/[),.;!?\]}]+$/g, '');
+const trimUrl = (value) => value.replace(/[),.;!?>\]}]+$/g, '');
+const emptyRow = () => ({ url: '', subIds: ['', '', '', ''] });
 
 export default function Home() {
   const [tab, setTab] = useState('text');
   const [text, setText] = useState('');
-  const [bulk, setBulk] = useState('');
-  const [subs, setSubs] = useState(['', '', '', '']);
+  const [rows, setRows] = useState([emptyRow()]);
+  const [subId1, setSubId1] = useState('Đang tải…');
+  const [textSubs, setTextSubs] = useState(['', '', '', '']);
   const [output, setOutput] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
-  const urls = useMemo(() => [...new Set((tab === 'text' ? text : bulk).match(urlPattern)?.map(trimUrl) || [])], [text, bulk, tab]);
-  const updateSub = (index, value) => setSubs((old) => old.map((item, i) => i === index ? value : item));
+  useEffect(() => {
+    fetch('/api/shortlink').then((res) => res.json()).then((data) => {
+      if (data.subId1) setSubId1(data.subId1);
+      else setSubId1('Chưa cấu hình');
+    }).catch(() => setSubId1('Không tải được'));
+  }, []);
+
+  const textUrls = useMemo(() => [...new Set((text.match(urlPattern) || []).map(trimUrl))], [text]);
+  const bulkUrls = rows.filter((row) => row.url.trim());
+  const count = tab === 'text' ? textUrls.length : bulkUrls.length;
+  const updateTextSub = (index, value) => setTextSubs((old) => old.map((item, i) => i === index ? value : item));
+  const updateRowUrl = (index, url) => setRows((old) => old.map((row, i) => i === index ? { ...row, url } : row));
+  const updateRowSub = (rowIndex, subIndex, value) => setRows((old) => old.map((row, i) => i === rowIndex ? { ...row, subIds: row.subIds.map((id, j) => j === subIndex ? value : id) } : row));
+  const setBulkText = (value) => {
+    const links = [...new Set((value.match(urlPattern) || []).map(trimUrl))];
+    setRows(links.length ? links.map((url) => ({ ...emptyRow(), url })) : [emptyRow()]);
+  };
 
   async function convert() {
+    const items = tab === 'text'
+      ? textUrls.map((url) => ({ url, subIds: textSubs }))
+      : bulkUrls.map((row) => ({ url: row.url.trim(), subIds: row.subIds }));
     setBusy(true); setMessage(''); setOutput('');
     try {
       const response = await fetch('/api/shortlink', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ urls, subId2: subs[0], subId3: subs[1], subId4: subs[2], subId5: subs[3] }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Không thể tạo shortlink.');
       const mapping = new Map(data.results.map((item) => [item.url, item]));
       if (tab === 'text') {
-        let index = 0;
-        const converted = text.replace(urlPattern, (matched) => {
-          const clean = trimUrl(matched); const result = mapping.get(clean) || mapping.get(matched); index++;
+        setOutput(text.replace(urlPattern, (matched) => {
+          const clean = trimUrl(matched); const result = mapping.get(clean) || mapping.get(matched);
           return result?.shortLink ? matched.replace(clean, result.shortLink) : matched;
-        });
-        setOutput(converted);
+        }));
       } else {
         setOutput(data.results.map((item) => item.shortLink ? `${item.url}\t${item.shortLink}` : `${item.url}\t❌ ${item.error}`).join('\n'));
       }
@@ -44,25 +61,28 @@ export default function Home() {
 
   async function copy() {
     try { await navigator.clipboard.writeText(output); setMessage('Đã copy kết quả.'); }
-    catch { setMessage('Trình duyệt không cho phép copy tự động; hãy chọn và copy nội dung.'); }
+    catch { setMessage('Hãy chọn nội dung kết quả rồi copy.'); }
   }
 
   return <>
-    <Head><title>Chuyển Link Shopee Affiliate</title><meta name="description" content="Chuyển link Shopee thành shortlink affiliate của bạn." /><meta name="viewport" content="width=device-width, initial-scale=1" /></Head>
+    <Head><title>TOSCHAFF · Chuyển Link Shopee</title><meta name="description" content="Chuyển link Shopee thành shortlink affiliate của bạn." /><meta name="viewport" content="width=device-width, initial-scale=1" /></Head>
     <main className="page">
-      <header className="top"><div className="mark"><span className="bag">S</span><span>LINK<span className="accent">AFF</span></span></div><span className="top-note">SHOPEE AFFILIATE TOOL</span></header>
+      <header className="top"><div className="mark"><span className="bag">S</span><span>TOSCH<span className="accent">AFF</span></span></div><span className="top-note">SHOPEE AFFILIATE TOOL</span></header>
       <section className="hero"><div className="eyebrow"><i /> CÔNG CỤ CHUYỂN LINK SHOPEE</div><h1>Link của bạn,<br/><em>affiliate của bạn.</em></h1><p>Dán nội dung hoặc nhập nhiều link Shopee để tạo shortlink affiliate kèm SubID.</p></section>
       <section className="card">
         <div className="tabs"><button className={tab === 'text' ? 'active' : ''} onClick={() => { setTab('text'); setOutput(''); }}>Chuyển đoạn văn bản</button><button className={tab === 'bulk' ? 'active' : ''} onClick={() => { setTab('bulk'); setOutput(''); }}>Tạo hàng loạt</button></div>
-        <div className="fields"><label>SubID 1 <input value="Cố định bởi quản trị viên" disabled /></label>{subs.map((value, i) => <label key={i}>SubID {i + 2} <input value={value} onChange={(e) => updateSub(i, e.target.value)} placeholder={`Nhập SubID ${i + 2} (không bắt buộc)`} /></label>)}</div>
-        <label className="area-label">{tab === 'text' ? 'NỘI DUNG CÓ CHỨA LINK SHOPEE' : 'LINK SHOPEE — MỖI LINK MỘT DÒNG'}</label>
-        <textarea className="input-area" value={tab === 'text' ? text : bulk} onChange={(e) => tab === 'text' ? setText(e.target.value) : setBulk(e.target.value)} placeholder={tab === 'text' ? 'Dán đoạn văn bản tại đây…\nVí dụ: Deal hôm nay https://shopee.vn/...' : 'https://shopee.vn/...\nhttps://s.shopee.vn/...'} />
-        <div className="meta-row"><span>{urls.length} link được nhận diện</span><button className="convert" onClick={convert} disabled={!urls.length || busy}>{busy ? 'Đang tạo link…' : '✦  Chuyển đổi link'}</button></div>
+        <div className="fields"><label>SubID 1 <input value={subId1} disabled /></label>{tab === 'text' && textSubs.map((value, i) => <label key={i}>SubID {i + 2} <input value={value} onChange={(e) => updateTextSub(i, e.target.value)} placeholder={`Nhập SubID ${i + 2} (không bắt buộc)`} /></label>)}</div>
+        {tab === 'text' ? <><label className="area-label">NỘI DUNG CÓ CHỨA LINK SHOPEE</label><textarea className="input-area" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Dán đoạn văn bản tại đây…\nVí dụ: Deal hôm nay https://shopee.vn/...'} /></> : <>
+          <div className="bulk-head"><label className="area-label">DANH SÁCH LINK VÀ SUBID RIÊNG TỪNG DÒNG</label><button className="add-row" onClick={() => setRows((old) => [...old, emptyRow()])}>＋ Thêm dòng</button></div>
+          <p className="table-hint">Có thể dán nhiều link vào ô bên dưới để tự tạo dòng; sau đó điền SubID 2–5 cho từng link.</p>
+          <div className="table-wrap"><table><thead><tr><th>Shopee link</th><th>ID1</th><th>ID2</th><th>ID3</th><th>ID4</th><th>ID5</th><th></th></tr></thead><tbody>{rows.map((row, index) => <tr key={index}><td><input className="url-cell" value={row.url} onChange={(e) => updateRowUrl(index, e.target.value)} placeholder="https://shopee.vn/..." /></td><td><input className="fixed-cell" value={subId1} disabled /></td>{row.subIds.map((id, subIndex) => <td key={subIndex}><input value={id} onChange={(e) => updateRowSub(index, subIndex, e.target.value)} placeholder={`ID${subIndex + 2}`} /></td>)}<td><button className="remove-row" title="Xóa dòng" onClick={() => setRows((old) => old.length === 1 ? [emptyRow()] : old.filter((_, i) => i !== index))}>×</button></td></tr>)}</tbody></table></div>
+          <textarea className="paste-links" aria-label="Dán nhiều link Shopee" placeholder={'Dán nhiều link Shopee vào đây, mỗi link một dòng…\nhttps://shopee.vn/...'} onChange={(e) => setBulkText(e.target.value)} />
+        </>}
+        <div className="meta-row"><span>{count} link được nhận diện</span><button className="convert" onClick={convert} disabled={!count || busy}>{busy ? 'Đang tạo link…' : '✦  Chuyển đổi link'}</button></div>
         {message && <div className="notice" role="status">{message}</div>}
         {output && <><div className="result-head"><b>KẾT QUẢ</b><button onClick={copy}>▣ Copy</button></div><textarea className="output-area" readOnly value={output}/></>}
-        <p className="privacy">Link được gửi trực tiếp tới Shopee Affiliate API. Secret key chỉ được lưu phía máy chủ.</p>
       </section>
-      <footer>LINKAFF · Công cụ nội bộ cho Shopee Affiliate</footer>
+      <footer>TOSCHAFF · Công cụ nội bộ</footer>
     </main>
   </>;
 }

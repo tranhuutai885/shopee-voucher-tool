@@ -5,16 +5,12 @@ function signature(appId, timestamp, payload, secret) {
   return crypto.createHash('sha256').update(`${appId}${timestamp}${payload}${secret}`).digest('hex');
 }
 
-function graphqlString(value) {
-  return JSON.stringify(String(value));
-}
-
 async function createShortLink(originUrl, subIds, env) {
-  const timestamp = Math.floor(Date.now() / 1000).toString();
   const ids = subIds.map((id) => String(id || '').trim()).filter(Boolean);
-  const subPart = ids.length ? `, subIds:[${ids.map(graphqlString).join(',')}]` : '';
-  const query = `mutation { generateShortLink(input:{originUrl:${graphqlString(originUrl)}${subPart}}){ shortLink } }`;
+  const subPart = ids.length ? `, subIds:[${ids.map((id) => JSON.stringify(id)).join(',')}]` : '';
+  const query = `mutation { generateShortLink(input:{originUrl:${JSON.stringify(originUrl)}${subPart}}){ shortLink } }`;
   const payload = JSON.stringify({ query });
+  const timestamp = Math.floor(Date.now() / 1000).toString();
   const sig = signature(env.APP_ID, timestamp, payload, env.SECRET_KEY);
   const response = await fetch(API_URL, {
     method: 'POST',
@@ -32,25 +28,28 @@ async function createShortLink(originUrl, subIds, env) {
 }
 
 export default async function handler(req, res) {
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Chỉ hỗ trợ POST.' });
   const env = process.env;
+  if (req.method === 'GET') {
+    if (!env.SUB_ID1) return res.status(503).json({ error: 'Chưa cấu hình SUB_ID1.' });
+    return res.status(200).json({ subId1: env.SUB_ID1 });
+  }
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Chỉ hỗ trợ GET và POST.' });
   if (!env.APP_ID || !env.SECRET_KEY || !env.SUB_ID1) {
     return res.status(503).json({ error: 'Admin cần cấu hình APP_ID, SECRET_KEY và SUB_ID1 trong Vercel Environment Variables.' });
   }
-  const urls = Array.isArray(req.body?.urls) ? req.body.urls : [];
-  if (!urls.length || urls.length > 50) return res.status(400).json({ error: 'Gửi từ 1 đến 50 link mỗi lần.' });
-  const userSubIds = [req.body.subId2, req.body.subId3, req.body.subId4, req.body.subId5];
-  const subIds = [env.SUB_ID1, ...userSubIds];
-  const results = await Promise.all(urls.map(async (url) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (!items.length || items.length > 50) return res.status(400).json({ error: 'Gửi từ 1 đến 50 link mỗi lần.' });
+  const results = await Promise.all(items.map(async (item) => {
+    const url = String(item?.url || '').trim();
     try {
-      const clean = String(url || '').trim();
-      const parsed = new URL(clean);
+      const parsed = new URL(url);
       if (!['shopee.vn', 'www.shopee.vn', 's.shopee.vn', 'shope.ee'].includes(parsed.hostname.toLowerCase())) {
         throw new Error('Chỉ nhận link Shopee Việt Nam.');
       }
-      return { url: clean, shortLink: await createShortLink(clean, subIds, env) };
+      const ids = [env.SUB_ID1, ...(Array.isArray(item.subIds) ? item.subIds : [])];
+      return { url, shortLink: await createShortLink(url, ids, env) };
     } catch (error) {
-      return { url: String(url || ''), error: error.message };
+      return { url, error: error.message };
     }
   }));
   return res.status(200).json({ results });
