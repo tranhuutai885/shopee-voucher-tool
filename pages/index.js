@@ -28,10 +28,6 @@ export default function Home() {
   const updateTextSub = (index, value) => setTextSubs((old) => old.map((item, i) => i === index ? value : item));
   const updateRowUrl = (index, url) => setRows((old) => old.map((row, i) => i === index ? { ...row, url } : row));
   const updateRowSub = (rowIndex, subIndex, value) => setRows((old) => old.map((row, i) => i === rowIndex ? { ...row, subIds: row.subIds.map((id, j) => j === subIndex ? value : id) } : row));
-  const setBulkText = (value) => {
-    const links = [...new Set((value.match(urlPattern) || []).map(trimUrl))];
-    setRows(links.length ? links.map((url) => ({ ...emptyRow(), url })) : [emptyRow()]);
-  };
 
   async function convert() {
     const items = tab === 'text'
@@ -59,6 +55,17 @@ export default function Home() {
     finally { setBusy(false); }
   }
 
+  async function pasteText() {
+    try {
+      const clipboardText = await navigator.clipboard.readText();
+      if (!clipboardText) return setMessage('Clipboard đang trống.');
+      setText((current) => current ? `${current}\n${clipboardText}` : clipboardText);
+      setMessage('Đã dán nội dung từ clipboard.');
+    } catch {
+      setMessage('Trình duyệt chưa cho phép đọc clipboard. Hãy cấp quyền hoặc dán bằng phím tắt.');
+    }
+  }
+
   async function copy() {
     try { await navigator.clipboard.writeText(output); setMessage('Đã copy kết quả.'); }
     catch { setMessage('Hãy chọn nội dung kết quả rồi copy.'); }
@@ -72,11 +79,10 @@ export default function Home() {
       <section className="card">
         <div className="tabs"><button className={tab === 'text' ? 'active' : ''} onClick={() => { setTab('text'); setOutput(''); }}>Chuyển đoạn văn bản</button><button className={tab === 'bulk' ? 'active' : ''} onClick={() => { setTab('bulk'); setOutput(''); }}>Tạo hàng loạt</button></div>
         <div className="fields"><label>SubID 1 <input value={subId1} disabled /></label>{tab === 'text' && textSubs.map((value, i) => <label key={i}>SubID {i + 2} <input value={value} onChange={(e) => updateTextSub(i, e.target.value)} placeholder={`Nhập SubID ${i + 2} (không bắt buộc)`} /></label>)}</div>
-        {tab === 'text' ? <><label className="area-label">NỘI DUNG CÓ CHỨA LINK SHOPEE</label><textarea className="input-area" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Dán đoạn văn bản tại đây…\nVí dụ: Deal hôm nay https://shopee.vn/...'} /></> : <>
+        {tab === 'text' ? <><label className="area-label">NỘI DUNG CÓ CHỨA LINK SHOPEE</label><div className="paste-area-wrap"><textarea className="input-area" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Dán đoạn văn bản tại đây…\nVí dụ: Deal hôm nay https://shopee.vn/...'} /><button className="paste-button" onClick={pasteText}>▣ Paste</button></div></> : <>
           <div className="bulk-head"><label className="area-label">DANH SÁCH LINK VÀ SUBID RIÊNG TỪNG DÒNG</label><button className="add-row" onClick={() => setRows((old) => [...old, emptyRow()])}>＋ Thêm dòng</button></div>
           <p className="table-hint">Có thể dán nhiều link vào ô bên dưới để tự tạo dòng; sau đó điền SubID 2–5 cho từng link.</p>
           <div className="table-wrap"><table><thead><tr><th>Shopee link</th><th>ID1</th><th>ID2</th><th>ID3</th><th>ID4</th><th>ID5</th><th></th></tr></thead><tbody>{rows.map((row, index) => <tr key={index}><td><input className="url-cell" value={row.url} onChange={(e) => updateRowUrl(index, e.target.value)} placeholder="https://shopee.vn/..." /></td><td><input className="fixed-cell" value={subId1} disabled /></td>{row.subIds.map((id, subIndex) => <td key={subIndex}><input value={id} onChange={(e) => updateRowSub(index, subIndex, e.target.value)} placeholder={`ID${subIndex + 2}`} /></td>)}<td><button className="remove-row" title="Xóa dòng" onClick={() => setRows((old) => old.length === 1 ? [emptyRow()] : old.filter((_, i) => i !== index))}>×</button></td></tr>)}</tbody></table></div>
-          <textarea className="paste-links" aria-label="Dán nhiều link Shopee" placeholder={'Dán nhiều link Shopee vào đây, mỗi link một dòng…\nhttps://shopee.vn/...'} onChange={(e) => setBulkText(e.target.value)} />
         </>}
         <div className="meta-row"><span>{count} link được nhận diện</span><button className="convert" onClick={convert} disabled={!count || busy}>{busy ? 'Đang tạo link…' : '✦  Chuyển đổi link'}</button></div>
         {message && <div className="notice" role="status">{message}</div>}
