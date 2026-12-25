@@ -2,6 +2,8 @@ import Head from 'next/head';
 import { useEffect, useMemo, useState } from 'react';
 import Dashboard from '../components/Dashboard';
 import Reconciliation from '../components/Reconciliation';
+import Payment from '../components/Payment';
+import PaymentPolicy from '../components/PaymentPolicy';
 
 const urlPattern = /https?:\/\/[^\s<>"'`]+/gi;
 const trimUrl = (value) => value.replace(/[),.;!?>\]}]+$/g, '');
@@ -75,14 +77,15 @@ export default function Home() {
 
   return <>
     <Head><title>TOSCHAFF · Chuyển Link Shopee</title><meta name="description" content="Chuyển link Shopee thành shortlink affiliate của bạn." /><meta name="viewport" content="width=device-width, initial-scale=1" /></Head>
-    <main className={`page ${tab === 'dashboard' || tab === 'reconciliation' ? 'dashboard-page' : ''}`}>
-      <header className="top"><div className="mark"><span className="bag">S</span><span>TOSCH<span className="accent">AFF</span></span></div><span className="top-note">SHOPEE AFFILIATE TOOL</span></header>
-      {tab !== 'dashboard' && tab !== 'reconciliation' && <section className="hero"><div className="eyebrow"><i /> CÔNG CỤ CHUYỂN LINK SHOPEE</div><h1>Link của bạn,<br/><em>affiliate của bạn.</em></h1><p>Dán nội dung hoặc nhập nhiều link Shopee để tạo shortlink affiliate kèm SubID.</p></section>}
-      <section className={`card ${tab === 'dashboard' || tab === 'reconciliation' ? 'dashboard-shell' : ''}`}>
-        <div className="tabs"><button className={tab === 'text' ? 'active' : ''} onClick={() => { setTab('text'); setOutput(''); }}>Chuyển đoạn văn bản</button><button className={tab === 'bulk' ? 'active' : ''} onClick={() => { setTab('bulk'); setOutput(''); }}>Tạo hàng loạt</button><button className={tab === 'dashboard' ? 'active' : ''} onClick={() => { setTab('dashboard'); setOutput(''); }}>Dashboard</button><button className={tab === 'reconciliation' ? 'active' : ''} onClick={() => { setTab('reconciliation'); setOutput(''); }}>Đối soát</button></div>
+    <main className={`page ${['dashboard', 'reconciliation', 'payment'].includes(tab) ? 'dashboard-page' : ''}`}>
+      <header className="top"><div className="mark"><span className="bag">S</span><span>TOSCH<span className="accent">AFF</span></span></div></header>
+      {!['dashboard', 'reconciliation', 'payment'].includes(tab) && <section className="hero"><div className="eyebrow"><i /> CÔNG CỤ CHUYỂN LINK SHOPEE</div><h1>Link của bạn,<br/><em>affiliate của bạn.</em></h1><p>Dán nội dung hoặc nhập nhiều link Shopee để tạo shortlink affiliate kèm SubID.</p></section>}
+      <section className={`card ${['dashboard', 'reconciliation', 'payment'].includes(tab) ? 'dashboard-shell' : ''}`}>
+        <div className="tabs"><button className={tab === 'text' ? 'active' : ''} onClick={() => { setTab('text'); setOutput(''); }}>Chuyển đoạn văn bản</button><button className={tab === 'bulk' ? 'active' : ''} onClick={() => { setTab('bulk'); setOutput(''); }}>Tạo hàng loạt</button><button className={tab === 'dashboard' ? 'active' : ''} onClick={() => { setTab('dashboard'); setOutput(''); }}>Dashboard</button><button className={tab === 'reconciliation' ? 'active' : ''} onClick={() => { setTab('reconciliation'); setOutput(''); }}>Đối soát</button><button className={tab === 'payment' ? 'active' : ''} onClick={() => { setTab('payment'); setOutput(''); }}>Thanh toán</button></div>
         <div hidden={tab !== 'dashboard'}><Dashboard /></div>
-        <div hidden={tab !== 'reconciliation'}><Reconciliation /></div>
-        {tab !== 'dashboard' && tab !== 'reconciliation' && <>
+        <div hidden={tab !== 'reconciliation'}><PaymentPolicy /><Reconciliation /></div>
+        <div hidden={tab !== 'payment'}><Payment /></div>
+        {!['dashboard', 'reconciliation', 'payment'].includes(tab) && <>
         <div className="fields"><label>SubID 1 <input value={subId1} disabled /></label>{tab === 'text' && textSubs.map((value, i) => <label key={i}>SubID {i + 2} <input value={value} onChange={(e) => updateTextSub(i, e.target.value)} placeholder={`Nhập SubID ${i + 2} (không bắt buộc)`} /></label>)}</div>
         {tab === 'text' ? <><label className="area-label">NỘI DUNG CÓ CHỨA LINK SHOPEE</label><div className="paste-area-wrap"><textarea className="input-area" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Dán đoạn văn bản tại đây…\nVí dụ: Deal hôm nay https://shopee.vn/...'} /><button className="paste-button" onClick={pasteText}>▣ Paste</button></div></> : <>
           <div className="bulk-head"><label className="area-label">DANH SÁCH LINK VÀ SUBID RIÊNG TỪNG DÒNG</label><button className="add-row" onClick={() => setRows((old) => [...old, emptyRow()])}>＋ Thêm dòng</button></div>

@@ -130,3 +130,32 @@ button,input,textarea { font:inherit; }
 .commission-chart .chart-bar-track { background:#f1f5ff; }
 .commission-chart .chart-bar-track i { background:linear-gradient(0deg,#4378db,#9ebcff); }
 .commission-chart .chart-value { max-width:80px; overflow:hidden; text-overflow:ellipsis; }
+
+/* Shared payment policy and coming-soon page */
+.payment-policy { display:flex; align-items:flex-start; gap:13px; margin:18px 18px 0; padding:17px 19px; border:1px solid #f0d8cf; border-radius:11px; background:linear-gradient(135deg,#fffaf8,#fff); }
+.policy-icon { flex:0 0 32px; width:32px; height:32px; display:grid; place-items:center; border-radius:10px; color:var(--orange); background:#fff0eb; font-size:18px; font-weight:800; }
+.policy-copy h2 { margin:1px 0 7px; color:#36383d; font-size:14px; letter-spacing:-.15px; }
+.policy-copy p,.policy-copy li { color:#64666d; font-size:11px; line-height:1.6; }
+.policy-copy p { margin:0; }
+.policy-copy ul { display:grid; gap:5px; margin:9px 0 0; padding-left:17px; }
+.policy-copy li strong { color:#42444a; }
+.payment-page { display:grid; gap:15px; padding:0 18px 18px; }
+.payment-page .payment-policy { margin:0; }
+.payment-coming { min-height:390px; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:35px 24px; text-align:center; overflow:hidden; }
+.build-illustration { position:relative; width:150px; height:140px; display:grid; place-items:center; margin-bottom:11px; }
+.build-worker { position:relative; z-index:2; display:grid; place-items:center; width:82px; height:82px; border:1px solid #ffe0d7; border-radius:28px; background:linear-gradient(145deg,#fff7f3,#fff); box-shadow:0 12px 25px #ee4d2d18; font-size:46px; animation:worker-bob 2.2s ease-in-out infinite; }
+.build-orbit { position:absolute; inset:14px 18px; border:1.5px dashed #f6b7a8; border-radius:50%; animation:orbit-turn 12s linear infinite; }
+.build-orbit span { position:absolute; top:0; right:8px; display:grid; place-items:center; width:27px; height:27px; border-radius:50%; color:#fff; background:#ee7c5f; font-size:17px; }
+.build-spark { position:absolute; z-index:3; color:#f0a629; animation:spark-pop 1.8s ease-in-out infinite; }
+.spark-one { top:19px; left:17px; font-size:18px; }.spark-two { right:9px; bottom:34px; color:#f27b63; font-size:22px; animation-delay:.6s; }
+.build-base { position:absolute; bottom:17px; width:78px; height:9px; border-radius:50%; background:#f4ded7; }
+.coming-soon-label { display:inline-flex; align-items:center; gap:7px; padding:6px 10px; border:1px solid #f7d8ce; border-radius:999px; color:#bd4d34; background:#fff7f4; font-size:9px; font-weight:800; letter-spacing:1.1px; }
+.coming-soon-label i { width:6px; height:6px; border-radius:50%; background:#f17a5d; animation:coming-pulse 1.4s ease-in-out infinite; }
+.payment-coming h1 { max-width:520px; margin:14px 0 7px; font-size:clamp(23px,3vw,30px); line-height:1.2; letter-spacing:-.8px; }
+.payment-coming p { max-width:480px; margin:0; color:#85878d; font-size:12px; line-height:1.6; }
+@keyframes worker-bob { 0%,100% { transform:translateY(0) rotate(-2deg); } 50% { transform:translateY(-5px) rotate(2deg); } }
+@keyframes orbit-turn { to { transform:rotate(360deg); } }
+@keyframes spark-pop { 0%,100% { opacity:.55; transform:scale(.8); } 50% { opacity:1; transform:scale(1.15); } }
+@keyframes coming-pulse { 0%,100% { opacity:.5; box-shadow:0 0 0 0 #ee4d2d00; } 50% { opacity:1; box-shadow:0 0 0 4px #ee4d2d17; } }
+@media(prefers-reduced-motion:reduce) { .build-worker,.build-orbit,.build-spark,.coming-soon-label i { animation:none; } }
+@media(max-width:560px) { .payment-policy { margin:12px 10px 0; padding:14px 12px; gap:9px; }.payment-page { padding:0 10px 10px; }.payment-page .payment-policy { margin:0; }.policy-copy h2 { font-size:13px; }.policy-copy p,.policy-copy li { font-size:10px; }.payment-coming { min-height:330px; padding:26px 16px; }.payment-coming h1 { font-size:23px; } }
