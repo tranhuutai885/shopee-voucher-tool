@@ -69,7 +69,7 @@ export default function Dashboard() {
   const stats = [
     { label: 'Đơn hàng', value: integer(data?.totals.orders), change: data?.changes.orders },
     { label: 'Giá trị đơn hàng', value: `${money(data?.totals.orderValue)} ₫`, change: data?.changes.orderValue },
-    { label: 'Hoa hồng ước tính', value: `${money(data?.totals.estimatedCommission)} ₫`, change: data?.changes.estimatedCommission, highlight: true },
+    { label: 'Hoa hồng ước tính', value: `${money(data?.totals.estimatedCommission)} ₫`, change: data?.changes.estimatedCommission },
     { label: 'Tỉ lệ hoa hồng ước tính', value: percent(data?.totals.estimatedRate), change: data?.changes.estimatedRate },
   ];
   const chartMax = Math.max(1, ...(data?.days || []).map((day) => day.orders));
@@ -82,19 +82,19 @@ export default function Dashboard() {
         <span className="date-separator">đến</span>
         <label><span>Đến ngày</span><input type="date" value={range.end} onChange={(event) => setRange((old) => ({ ...old, end: event.target.value }))} /></label>
       </div>
-      <div className="updated-note">Dữ liệu được cập nhật hàng ngày vào lúc <b>{timeText(data?.updatedAt)}</b>{lastFetched && <small> · đồng bộ web {lastFetched.toLocaleTimeString('vi-VN')}</small>}</div>
-    </div>
-
-    <div className="panel dashboard-main">
-      <div className="section-heading"><h2>Chỉ số</h2><span>So với {data ? `${formatDate(data.previousStart)}${data.previousStart !== data.previousEnd ? ` — ${formatDate(data.previousEnd)}` : ''}` : 'kỳ trước'}</span></div>
+      <div className="updated-note">Dữ liệu được cập nhật vào lúc <b>{timeText(data?.updatedAt)}</b>{lastFetched && <small> · đồng bộ web {lastFetched.toLocaleTimeString('vi-VN')}</small>}</div>
       <div className="preset-row">
         <button onClick={() => data?.latestOrderDate && setRange({ start: data.latestOrderDate, end: data.latestOrderDate })}>Ngày dữ liệu mới nhất</button>
         <button onClick={() => preset(1)}>Hôm nay</button>
         <button onClick={() => preset(7)}>7 ngày qua</button>
-        <button onClick={() => preset(15)}>15 ngày qua</button>
         <button onClick={() => preset(30)}>30 ngày qua</button>
+        <button onClick={() => { const end = new Date(); setRange({ start: toISO(new Date(end.getFullYear(), end.getMonth(), 1)), end: toISO(end) }); }}>Tháng này</button>
         <button className="refresh-button" onClick={() => refresh()} disabled={loading}>{loading ? 'Đang tải…' : '↻ Làm mới'}</button>
       </div>
+    </div>
+
+    <div className="panel dashboard-main">
+      <div className="section-heading"><h2>Chỉ số</h2><span>So với {data ? `${formatDate(data.previousStart)}${data.previousStart !== data.previousEnd ? ` — ${formatDate(data.previousEnd)}` : ''}` : 'kỳ trước'}</span></div>
       {error && <div className="dashboard-error" role="alert">{error}</div>}
       <div className={`metric-grid ${loading ? 'is-loading' : ''}`}>
         {stats.map((stat) => <article className={`metric-card ${stat.highlight ? 'metric-highlight' : ''}`} key={stat.label}>
@@ -114,6 +114,18 @@ export default function Dashboard() {
         </div> : <div className="empty-chart">{loading ? 'Đang tải dữ liệu…' : 'Không có đơn hàng phù hợp trong khoảng ngày này.'}</div>}
       </div>
     </div>
+      <div className="chart-section">
+        <div className="section-heading"><h2>Hoa hồng ước tính theo ngày</h2><span>Tổng hoa hồng sản phẩm</span></div>
+        {data?.days?.length ? <div className="daily-chart commission-chart" role="img" aria-label="Biểu đồ hoa hồng ước tính theo ngày">
+          {data.days.map((day) => <div className="chart-column" key={day.date} title={`${formatDate(day.date)}: ${money(day.estimatedCommission)} ₫`}>
+            <span className="chart-value">{money(day.estimatedCommission)}</span>
+            <div className="chart-bar-track"><i style={{ height: `${Math.max(3, (day.estimatedCommission / Math.max(1, ...data.days.map((item) => item.estimatedCommission))) * 100)}%` }} /></div>
+            <span className="chart-date">{day.date.slice(8, 10)}/{day.date.slice(5, 7)}</span>
+          </div>)}
+        </div> : <div className="empty-chart">{loading ? 'Đang tải dữ liệu…' : 'Không có dữ liệu trong khoảng ngày này.'}</div>}
+      </div>
+    </div>
+    <div className="transparency-links"><span>Dữ liệu nguồn: Google Sheet</span><a href="https://docs.google.com/spreadsheets/d/1f3hUvWaA9QM3T0WWjPX2cgPEXMesmmDIUX90UqBU1vY/edit?gid=0#gid=0" target="_blank" rel="noreferrer">Mở Conversion Report ↗</a></div>
     <p className="dashboard-footnote">Đã loại các dòng có trạng thái “Đã hủy”. Tỉ lệ hoa hồng = tổng hoa hồng ước tính ÷ tổng giá trị đơn hàng.</p>
   </section>;
 }

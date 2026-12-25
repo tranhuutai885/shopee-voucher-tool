@@ -51,7 +51,7 @@ export default function Reconciliation() {
 
   function preset(days) {
     const end = new Date();
-    const start = days === 'all' ? new Date(2000, 0, 1) : shiftDay(end, -(days - 1));
+    const start = days === 'all' ? new Date(2000, 0, 1) : days === 'month' ? new Date(end.getFullYear(), end.getMonth(), 1) : shiftDay(end, -(days - 1));
     setRange({ start: toISO(start), end: toISO(end) });
   }
 
@@ -77,7 +77,7 @@ export default function Reconciliation() {
 
   return <section className="reconciliation">
     <div className="recon-intro">
-      <div><div className="recon-kicker">MINH BẠCH ĐỐI SOÁT</div><h1>Đối soát & thanh toán</h1><p>Theo dõi từng kỳ từ lúc Shopee hoàn thành hoa hồng đến khi Tosch thanh toán.</p></div>
+      <div><h1>Đối soát & thanh toán</h1><p>Theo dõi từng kỳ từ lúc Shopee hoàn thành hoa hồng đến khi Tosch thanh toán.</p></div>
       <div className="recon-source">Nguồn: Google Sheet <b>Đối soát_ID_List</b><small>{lastFetched ? `Web đồng bộ lúc ${lastFetched.toLocaleTimeString('vi-VN')}` : 'Tự làm mới mỗi phút'}</small></div>
     </div>
 
@@ -88,9 +88,10 @@ export default function Reconciliation() {
         <span className="date-separator">đến</span>
         <label><span>Đến ngày</span><input type="date" value={range.end} onChange={(event) => setRange((old) => ({ ...old, end: event.target.value }))} /></label>
       </div>
-      <div className="recon-presets"><button onClick={() => preset(30)}>30 ngày</button><button onClick={() => preset(90)}>90 ngày</button><button onClick={() => preset('all')}>Tất cả</button><button onClick={() => refresh()} disabled={loading}>↻ Làm mới</button></div>
+      <div className="recon-presets"><button onClick={() => preset(30)}>30 ngày</button><button onClick={() => preset('month')}>Tháng này</button><button onClick={() => preset('all')}>Tất cả</button><button onClick={() => refresh()} disabled={loading}>↻ Làm mới</button></div>
     </div>
 
+    <a className="source-sheet-link" href="https://docs.google.com/spreadsheets/d/1f3hUvWaA9QM3T0WWjPX2cgPEXMesmmDIUX90UqBU1vY/edit?gid=1379170315#gid=1379170315" target="_blank" rel="noreferrer">Mở Google Sheet Đối soát ↗</a>
     {error && <div className="dashboard-error" role="alert">{error}</div>}
     <div className={`recon-summary ${loading ? 'is-loading' : ''}`}>
       <article className="panel recon-stat"><span>Kỳ chưa hoàn tất</span><strong>{summary.waitingCount}</strong><small>Chưa có mã hoặc đang chờ dữ liệu Shopee</small></article>
