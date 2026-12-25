@@ -29,3 +29,12 @@ The Dashboard reads and aggregates the `Tóm tắt` tab through a Google Apps Sc
 5. Deploy a new Vercel version after setting the variables.
 
 The Dashboard fetches fresh sheet values when opened, when the date range changes, and every 60 seconds while open. It excludes rows whose order status is `Đã hủy`.
+
+## Central KOC link activity log
+
+The company-owned spreadsheet `TOSCHAFF · KOC Link Activity Log` centralizes link-conversion activity from each KOC website. `SUB_ID1` is the KOC key and must be unique per website. Keep the log spreadsheet private to the company; KOC sites write through the Apps Script gateway and do not receive read access.
+
+- `Requests`: one row per conversion action. Text mode stores the original pasted text in full, plus request time, KOC SubID1, link count, and result summary.
+- `Links`: one row per submitted URL with SubID2–5, generated shortlink or error, and the same request ID.
+
+The UI tells users that submitted text, links, SubIDs, and conversion outcomes are logged for QC. The server sends the log to Apps Script using the existing gateway token. `DASHBOARD_GATEWAY_URL` and `DASHBOARD_GATEWAY_TOKEN` must be configured in Vercel. To onboard a KOC, give their Vercel deployment a unique `SUB_ID1`; that value is the central log join key. Archive old log rows before the spreadsheet approaches its cell limit, then migrate archived data to BigQuery if needed.

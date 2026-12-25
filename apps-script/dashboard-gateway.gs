@@ -6,6 +6,57 @@
 const DASHBOARD_SHEET_ID = '1f3hUvWaA9QM3T0WWjPX2cgPEXMesmmDIUX90UqBU1vY';
 const DASHBOARD_SHEET_NAME = 'Tóm tắt';
 const DASHBOARD_TIMEZONE = 'Asia/Ho_Chi_Minh';
+const KOC_ACTIVITY_LOG_SHEET_ID = '1kAAg1LVdvaPyDIp4GWvt9E7oN4mwreP6wnPFaTYrZ54';
+
+function doPost(e) {
+  const expectedToken = PropertiesService.getScriptProperties().getProperty('DASHBOARD_GATEWAY_TOKEN');
+  const suppliedToken = String(e?.parameter?.token || '');
+  if (!expectedToken || suppliedToken !== expectedToken) return jsonOutput({ ok: false, error: 'Unauthorized.' });
+
+  try {
+    const body = JSON.parse(e?.postData?.contents || '{}');
+    if (body.action !== 'log_shortlink_request' || !body.request?.requestId || !Array.isArray(body.links)) {
+      return jsonOutput({ ok: false, error: 'Invalid log payload.' });
+    }
+    const logBook = SpreadsheetApp.openById(KOC_ACTIVITY_LOG_SHEET_ID);
+    const requestsSheet = logBook.getSheetByName('Requests');
+    const linksSheet = logBook.getSheetByName('Links');
+    if (!requestsSheet || !linksSheet) throw new Error('Central log tabs missing.');
+
+    const request = body.request;
+    const lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      requestsSheet.appendRow([
+        safeLogCell_(request.requestId), safeLogCell_(request.createdAt), safeLogCell_(request.kocSubId1),
+        safeLogCell_(request.mode), safeLogCell_(request.originalText), Number(request.inputCount) || 0,
+        safeLogCell_(request.resultSummary)
+      ]);
+      if (body.links.length) {
+        const values = body.links.map(item => {
+          const ids = Array.isArray(item.subIds) ? item.subIds : [];
+          return [
+            item.requestId, item.createdAt, item.kocSubId1, item.mode, Number(item.itemIndex) || 0,
+            item.originalUrl, ids[0] || '', ids[1] || '', ids[2] || '', ids[3] || '',
+            item.shortLink || '', item.status || '', item.errorMessage || ''
+          ].map(safeLogCell_);
+        });
+        linksSheet.getRange(linksSheet.getLastRow() + 1, 1, values.length, values[0].length).setValues(values);
+      }
+    } finally {
+      lock.releaseLock();
+    }
+    return jsonOutput({ ok: true, requestId: request.requestId, linksLogged: body.links.length });
+  } catch (error) {
+    console.error('Central KOC activity log failed', error);
+    return jsonOutput({ ok: false, error: 'Could not save activity log.' });
+  }
+}
+
+function safeLogCell_(value) {
+  const text = String(value == null ? '' : value);
+  return /^[=+@]/.test(text) ? "'" + text : text;
+}
 
 function doGet(e) {
   const expectedToken = PropertiesService.getScriptProperties().getProperty('DASHBOARD_GATEWAY_TOKEN');

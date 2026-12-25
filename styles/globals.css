@@ -125,6 +125,7 @@ button,input,textarea { font:inherit; }
 .transparency-links a { padding:7px 10px; border:1px solid #f1d1c9; border-radius:7px; background:#fffaf8; }
 .transparency-links a:hover,.source-sheet-link:hover { background:#fff1ee; }
 .source-sheet-link { justify-self:start; padding:9px 12px; border:1px solid #f1d1c9; border-radius:7px; background:#fffaf8; font-size:11px; }
+.audit-notice { margin:12px 0 0; color:#85878d; font-size:11px; }
 .recon-intro h1 { margin-top:0; }
 .commission-chart .chart-bar-track { background:#f1f5ff; }
 .commission-chart .chart-bar-track i { background:linear-gradient(0deg,#4378db,#9ebcff); }

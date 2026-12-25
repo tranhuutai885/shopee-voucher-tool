@@ -38,7 +38,7 @@ export default function Home() {
     setBusy(true); setMessage(''); setOutput('');
     try {
       const response = await fetch('/api/shortlink', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, mode: tab, originalText: tab === 'text' ? text : '' }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Không thể tạo shortlink.');
@@ -52,7 +52,7 @@ export default function Home() {
         setOutput(data.results.map((item) => item.shortLink ? `${item.url}\t${item.shortLink}` : `${item.url}\t❌ ${item.error}`).join('\n'));
       }
       const failed = data.results.filter((item) => item.error).length;
-      setMessage(failed ? `Xong ${data.results.length - failed}/${data.results.length} link; ${failed} link lỗi.` : `Đã chuyển ${data.results.length} link.`);
+      setMessage(`${failed ? `Xong ${data.results.length - failed}/${data.results.length} link; ${failed} link lỗi.` : `Đã chuyển ${data.results.length} link.`}${data.auditLogged === false ? ' CẢNH BÁO: chưa lưu được log QC, báo Tosch giúp mình.' : ''}`);
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); }
   }
@@ -89,6 +89,7 @@ export default function Home() {
           <p className="table-hint">Có thể dán nhiều link vào ô bên dưới để tự tạo dòng; sau đó điền SubID 2–5 cho từng link.</p>
           <div className="table-wrap"><table><thead><tr><th>Shopee link</th><th>ID1</th><th>ID2</th><th>ID3</th><th>ID4</th><th>ID5</th><th></th></tr></thead><tbody>{rows.map((row, index) => <tr key={index}><td><input className="url-cell" value={row.url} onChange={(e) => updateRowUrl(index, e.target.value)} placeholder="https://shopee.vn/..." /></td><td><input className="fixed-cell" value={subId1} disabled /></td>{row.subIds.map((id, subIndex) => <td key={subIndex}><input value={id} onChange={(e) => updateRowSub(index, subIndex, e.target.value)} placeholder={`ID${subIndex + 2}`} /></td>)}<td><button className="remove-row" title="Xóa dòng" onClick={() => setRows((old) => old.length === 1 ? [emptyRow()] : old.filter((_, i) => i !== index))}>×</button></td></tr>)}</tbody></table></div>
         </>}
+        <p className="audit-notice">Tosch lưu nội dung/link, SubID và kết quả tạo link để đối soát và kiểm soát chất lượng.</p>
         <div className="meta-row"><span>{count} link được nhận diện</span><button className="convert" onClick={convert} disabled={!count || busy}>{busy ? 'Đang tạo link…' : '✦  Chuyển đổi link'}</button></div>
         {message && <div className="notice" role="status">{message}</div>}
         {output && <><div className="result-head"><b>KẾT QUẢ</b><button onClick={copy}>▣ Copy</button></div><textarea className="output-area" readOnly value={output}/></>}
