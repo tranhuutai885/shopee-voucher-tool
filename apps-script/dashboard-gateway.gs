@@ -14,6 +14,10 @@ function doGet(e) {
     return jsonOutput({ ok: false, error: 'Unauthorized.' });
   }
 
+  if (String(e.parameter.view || '') === 'reconciliation') {
+    return getReconciliationData_(e);
+  }
+
   const start = String(e.parameter.start || '');
   const end = String(e.parameter.end || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || start > end) {
@@ -141,4 +145,70 @@ function addDays(isoDate, amount) {
 
 function pad2(value) {
   return String(value).padStart(2, '0');
+}
+
+
+function getReconciliationData_(e) {
+  const start = String(e.parameter.start || '');
+  const end = String(e.parameter.end || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || start > end) {
+    return jsonOutput({ ok: false, error: 'Khoảng ngày không hợp lệ.' });
+  }
+
+  try {
+    const sheet = SpreadsheetApp.openById(DASHBOARD_SHEET_ID).getSheetByName('Đối soát_ID_List');
+    if (!sheet) throw new Error('Không tìm thấy tab Đối soát_ID_List.');
+
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return jsonOutput({ ok: true, rows: [] });
+
+    // Cột A có các ngày nghiệp vụ; các công thức ở E/H kéo dài tới hàng 50k.
+    // Chỉ đọc đủ tới hàng cuối có ngày để tránh gửi hàng loạt dòng công thức trống.
+    const dates = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    let lastDateRow = 1;
+    for (let i = dates.length - 1; i >= 0; i--) {
+      if (dateKey(dates[i][0])) {
+        lastDateRow = i + 2;
+        break;
+      }
+    }
+    if (lastDateRow < 2) return jsonOutput({ ok: true, rows: [] });
+
+    const values = sheet.getRange(2, 1, lastDateRow - 1, 8).getValues();
+    const rows = [];
+    values.forEach((row, index) => {
+      const completionDate = dateKey(row[0]);
+      if (!completionDate || completionDate < start || completionDate > end) return;
+
+      const reconciliationId = String(row[2] == null ? '' : row[2]).trim();
+      const dataMarker = String(row[3] == null ? '' : row[3]).trim();
+      const dataReady = dataMarker !== '' && !['no', 'false', '0'].includes(dataMarker.toLowerCase());
+      const paid = row[7] === true || String(row[7]).trim().toLowerCase() === 'true';
+      let status;
+      if (paid) status = 'paid';
+      else if (dataReady) status = 'awaiting_payment';
+      else if (reconciliationId) status = 'awaiting_data';
+      else status = 'awaiting_reconciliation';
+
+      rows.push({
+        sourceRow: index + 2,
+        completionDate: completionDate,
+        reconciliationDate: dateKey(row[1]),
+        reconciliationId: reconciliationId || null,
+        dataReady: dataReady,
+        duplicateCheck: numeric(row[4]),
+        netCommissionAfterFee: dataReady ? numeric(row[5]) : null,
+        expectedPaymentDate: dateKey(row[6]),
+        paid: paid,
+        status: status,
+        needsReview: paid && !dataReady
+      });
+    });
+
+    rows.sort((a, b) => b.completionDate.localeCompare(a.completionDate));
+    return jsonOutput({ ok: true, start: start, end: end, rows: rows });
+  } catch (error) {
+    console.error(error);
+    return jsonOutput({ ok: false, error: 'Không đọc được tab Đối soát_ID_List.' });
+  }
 }
