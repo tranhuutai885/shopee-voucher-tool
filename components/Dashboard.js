@@ -113,7 +113,6 @@ export default function Dashboard() {
           </div>)}
         </div> : <div className="empty-chart">{loading ? 'Đang tải dữ liệu…' : 'Không có đơn hàng phù hợp trong khoảng ngày này.'}</div>}
       </div>
-    </div>
       <div className="chart-section">
         <div className="section-heading"><h2>Hoa hồng ước tính theo ngày</h2><span>Tổng hoa hồng sản phẩm</span></div>
         {data?.days?.length ? <div className="daily-chart commission-chart" role="img" aria-label="Biểu đồ hoa hồng ước tính theo ngày">
