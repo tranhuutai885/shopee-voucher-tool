@@ -18,13 +18,54 @@ export default function Home() {
   const [output, setOutput] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [adminChecked, setAdminChecked] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [showAdminLogin, setShowAdminLogin] = useState(false);
+  const [adminCode, setAdminCode] = useState('');
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [adminError, setAdminError] = useState('');
 
   useEffect(() => {
     fetch('/api/shortlink').then((res) => res.json()).then((data) => {
       if (data.subId1) setSubId1(data.subId1);
       else setSubId1('Chưa cấu hình');
     }).catch(() => setSubId1('Không tải được'));
+    fetch('/api/admin-session', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => setIsAdmin(data.authenticated === true))
+      .catch(() => setIsAdmin(false))
+      .finally(() => setAdminChecked(true));
   }, []);
+
+  async function loginAdmin(event) {
+    event.preventDefault();
+    setAdminBusy(true);
+    setAdminError('');
+    try {
+      const response = await fetch('/api/admin-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: adminCode }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Không đăng nhập được.');
+      setIsAdmin(true);
+      setAdminCode('');
+      setShowAdminLogin(false);
+      setTab('dashboard');
+    } catch (error) {
+      setAdminError(error.message);
+    } finally {
+      setAdminBusy(false);
+    }
+  }
+
+  async function logoutAdmin() {
+    await fetch('/api/admin-session', { method: 'DELETE' }).catch(() => {});
+    setIsAdmin(false);
+    setTab('text');
+    setOutput('');
+  }
 
   const textUrls = useMemo(() => [...new Set((text.match(urlPattern) || []).map(trimUrl))], [text]);
   const bulkUrls = rows.filter((row) => row.url.trim());
@@ -78,13 +119,18 @@ export default function Home() {
   return <>
     <Head><title>TOSCHAFF · Chuyển Link Shopee</title><meta name="description" content="Chuyển link Shopee thành shortlink affiliate của bạn." /><meta name="viewport" content="width=device-width, initial-scale=1" /></Head>
     <main className={`page ${['dashboard', 'reconciliation', 'payment'].includes(tab) ? 'dashboard-page' : ''}`}>
-      <header className="top"><div className="mark"><span className="bag">S</span><span>TOSCH<span className="accent">AFF</span></span></div></header>
+      <header className="top">
+        <div className="mark"><span className="bag">S</span><span>TOSCH<span className="accent">AFF</span></span></div>
+        <div className="admin-access">
+          {!adminChecked ? <span className="admin-checking">Đang kiểm tra quyền…</span> : isAdmin ? <><span className="admin-badge">Quản trị</span><button className="admin-trigger" onClick={logoutAdmin}>Đăng xuất</button></> : <button className="admin-trigger" onClick={() => { setAdminError(''); setShowAdminLogin(true); }}>Doletoanco · Đăng nhập</button>}
+        </div>
+      </header>
       {!['dashboard', 'reconciliation', 'payment'].includes(tab) && <section className="hero"><div className="eyebrow"><i /> CÔNG CỤ CHUYỂN LINK SHOPEE</div><h1>Link của bạn,<br/><em>affiliate của bạn.</em></h1><p>Dán nội dung hoặc nhập nhiều link Shopee để tạo shortlink affiliate kèm SubID.</p></section>}
       <section className={`card ${['dashboard', 'reconciliation', 'payment'].includes(tab) ? 'dashboard-shell' : ''}`}>
-        <div className="tabs"><button className={tab === 'text' ? 'active' : ''} onClick={() => { setTab('text'); setOutput(''); }}>Chuyển đoạn văn bản</button><button className={tab === 'bulk' ? 'active' : ''} onClick={() => { setTab('bulk'); setOutput(''); }}>Tạo hàng loạt</button><button className={tab === 'dashboard' ? 'active' : ''} onClick={() => { setTab('dashboard'); setOutput(''); }}>Dashboard</button><button className={tab === 'reconciliation' ? 'active' : ''} onClick={() => { setTab('reconciliation'); setOutput(''); }}>Đối soát</button><button className={tab === 'payment' ? 'active' : ''} onClick={() => { setTab('payment'); setOutput(''); }}>Thanh toán</button></div>
-        <div hidden={tab !== 'dashboard'}><Dashboard /></div>
-        <div hidden={tab !== 'reconciliation'}><PaymentPolicy /><Reconciliation /></div>
-        <div hidden={tab !== 'payment'}><Payment /></div>
+        <div className="tabs"><button className={tab === 'text' ? 'active' : ''} onClick={() => { setTab('text'); setOutput(''); }}>Chuyển đoạn văn bản</button><button className={tab === 'bulk' ? 'active' : ''} onClick={() => { setTab('bulk'); setOutput(''); }}>Tạo hàng loạt</button>{isAdmin && <><button className={tab === 'dashboard' ? 'active' : ''} onClick={() => { setTab('dashboard'); setOutput(''); }}>Dashboard</button><button className={tab === 'reconciliation' ? 'active' : ''} onClick={() => { setTab('reconciliation'); setOutput(''); }}>Đối soát</button><button className={tab === 'payment' ? 'active' : ''} onClick={() => { setTab('payment'); setOutput(''); }}>Thanh toán</button></>}</div>
+        {isAdmin && tab === 'dashboard' && <Dashboard />}
+        {isAdmin && tab === 'reconciliation' && <><PaymentPolicy /><Reconciliation /></>}
+        {isAdmin && tab === 'payment' && <Payment />}
         {!['dashboard', 'reconciliation', 'payment'].includes(tab) && <>
         <div className="fields"><label>SubID 1 <input value={subId1} disabled /></label>{tab === 'text' && textSubs.map((value, i) => <label key={i}>SubID {i + 2} <input value={value} onChange={(e) => updateTextSub(i, e.target.value)} placeholder={`Nhập SubID ${i + 2} (không bắt buộc)`} /></label>)}</div>
         {tab === 'text' ? <><label className="area-label">NỘI DUNG CÓ CHỨA LINK SHOPEE</label><div className="paste-area-wrap"><textarea className="input-area" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Dán đoạn văn bản tại đây…\nVí dụ: Deal hôm nay https://shopee.vn/...'} /><button className="paste-button" onClick={pasteText}>▣ Paste</button></div></> : <>
@@ -100,5 +146,17 @@ export default function Home() {
       </section>
       <footer>TOSCHAFF · Công cụ nội bộ</footer>
     </main>
+    {showAdminLogin && <div className="admin-backdrop" role="presentation" onClick={() => setShowAdminLogin(false)}><section className="admin-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title" onClick={(event) => event.stopPropagation()}>
+      <button className="admin-close" onClick={() => setShowAdminLogin(false)} aria-label="Đóng">×</button>
+      <span className="admin-dialog-kicker">KHU VỰC QUẢN TRỊ</span>
+      <h2 id="admin-dialog-title">Đăng nhập Doletoanco</h2>
+      <p>Nhập mã quản trị để mở Dashboard, Đối soát và Thanh toán.</p>
+      <form onSubmit={loginAdmin}>
+        <label htmlFor="admin-code">Mã quản trị</label>
+        <input id="admin-code" type="password" autoComplete="current-password" value={adminCode} onChange={(event) => setAdminCode(event.target.value)} autoFocus required />
+        {adminError && <div className="admin-error" role="alert">{adminError}</div>}
+        <button className="admin-submit" type="submit" disabled={adminBusy || !adminCode}>{adminBusy ? 'Đang xác thực…' : 'Mở quyền quản trị'}</button>
+      </form>
+    </section></div>}
   </>;
 }

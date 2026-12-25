@@ -1,6 +1,9 @@
+import { isAdminAuthenticated } from '../../lib/admin-auth';
+
 export default async function handler(req, res) {
-  res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=30');
+  res.setHeader('Cache-Control', 'private, no-store');
   if (req.method !== 'GET') return res.status(405).json({ error: 'Chỉ hỗ trợ GET.' });
+  if (!isAdminAuthenticated(req)) return res.status(401).json({ error: 'Cần đăng nhập quản trị để xem Đối soát.' });
 
   const start = String(req.query.start || '');
   const end = String(req.query.end || '');

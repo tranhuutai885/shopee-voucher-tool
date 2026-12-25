@@ -153,9 +153,29 @@ button,input,textarea { font:inherit; }
 .coming-soon-label i { width:6px; height:6px; border-radius:50%; background:#f17a5d; animation:coming-pulse 1.4s ease-in-out infinite; }
 .payment-coming h1 { max-width:520px; margin:14px 0 7px; font-size:clamp(23px,3vw,30px); line-height:1.2; letter-spacing:-.8px; }
 .payment-coming p { max-width:480px; margin:0; color:#85878d; font-size:12px; line-height:1.6; }
+.admin-access { display:flex; align-items:center; gap:10px; }
+.admin-trigger { padding:8px 11px; border:1px solid #e5e6eb; border-radius:8px; color:#62646b; background:#fff; font-size:10px; font-weight:700; cursor:pointer; }
+.admin-trigger:hover { border-color:#f1b5a7; color:var(--orange); background:#fffaf8; }
+.admin-checking { color:#8d9096; font-size:10px; }
+.admin-badge { display:inline-flex; align-items:center; gap:6px; color:#16724a; font-size:10px; font-weight:750; }
+.admin-badge::before { content:""; width:6px; height:6px; border-radius:50%; background:#28a36b; }
+.admin-backdrop { position:fixed; inset:0; z-index:30; display:grid; place-items:center; padding:20px; background:#18191d80; }
+.admin-dialog { position:relative; width:min(410px,100%); padding:28px; border:1px solid #ececf0; border-radius:15px; background:#fff; box-shadow:0 25px 80px #0003; }
+.admin-close { position:absolute; top:12px; right:13px; width:32px; height:32px; border:0; border-radius:8px; color:#62646b; background:#f3f3f5; font-size:22px; cursor:pointer; }
+.admin-dialog-kicker { color:var(--orange); font-size:9px; font-weight:850; letter-spacing:1.15px; }
+.admin-dialog h2 { margin:9px 0 5px; color:#27292e; font-size:22px; letter-spacing:-.5px; }
+.admin-dialog > p { margin:0 0 21px; color:#85878d; font-size:12px; line-height:1.5; }
+.admin-dialog form { display:grid; gap:9px; }
+.admin-dialog label { color:#55575e; font-size:11px; font-weight:700; }
+.admin-dialog input { width:100%; height:43px; padding:0 12px; border:1px solid #dedfe4; border-radius:8px; color:#292b30; background:#fff; outline:none; }
+.admin-dialog input:focus { border-color:#ee8a73; box-shadow:0 0 0 3px #ee4d2d18; }
+.admin-submit { min-height:42px; margin-top:5px; border:0; border-radius:8px; color:#fff; background:var(--orange); font-size:12px; font-weight:750; cursor:pointer; }
+.admin-submit:disabled { opacity:.6; cursor:wait; }
+.admin-error { padding:9px 10px; border:1px solid #f1c9c1; border-radius:7px; color:#a24230; background:#fff5f2; font-size:11px; }
 @keyframes worker-bob { 0%,100% { transform:translateY(0) rotate(-2deg); } 50% { transform:translateY(-5px) rotate(2deg); } }
 @keyframes orbit-turn { to { transform:rotate(360deg); } }
 @keyframes spark-pop { 0%,100% { opacity:.55; transform:scale(.8); } 50% { opacity:1; transform:scale(1.15); } }
 @keyframes coming-pulse { 0%,100% { opacity:.5; box-shadow:0 0 0 0 #ee4d2d00; } 50% { opacity:1; box-shadow:0 0 0 4px #ee4d2d17; } }
 @media(prefers-reduced-motion:reduce) { .build-worker,.build-orbit,.build-spark,.coming-soon-label i { animation:none; } }
 @media(max-width:560px) { .payment-policy { margin:12px 10px 0; padding:14px 12px; gap:9px; }.payment-page { padding:0 10px 10px; }.payment-page .payment-policy { margin:0; }.policy-copy h2 { font-size:13px; }.policy-copy p,.policy-copy li { font-size:10px; }.payment-coming { min-height:330px; padding:26px 16px; }.payment-coming h1 { font-size:23px; } }
+@media(max-width:560px) { .admin-trigger { padding:7px 8px; font-size:9px; }.admin-dialog { padding:25px 20px; } }

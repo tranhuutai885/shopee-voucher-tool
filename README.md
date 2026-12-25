@@ -30,6 +30,17 @@ The Dashboard reads and aggregates the `Tóm tắt` tab through a Google Apps Sc
 
 The Dashboard fetches fresh sheet values when opened, when the date range changes, and every 60 seconds while open. It excludes rows whose order status is `Đã hủy`.
 
+## Admin access
+
+The link-conversion tabs stay available without signing in. Dashboard and reconciliation data require an admin session.
+
+1. In Vercel, add the Production Environment Variable `ADMIN_ACCESS_CODE` with a long, private code chosen by the KOC owner. Do not put the code in this repository or send it in a public message.
+2. Redeploy the project after saving the variable.
+3. On the website, choose `Doletoanco · Đăng nhập` and enter the code. The browser receives an HttpOnly, signed session cookie that expires after 30 days.
+4. The `/api/dashboard` and `/api/reconciliation` endpoints verify the session on every request and return `401` without it. Their responses are marked private and are not cached by Vercel.
+
+Everyone who receives the shared admin code can access the admin tabs. Rotating `ADMIN_ACCESS_CODE` invalidates existing sessions.
+
 ## Central KOC link activity log
 
 The company-owned spreadsheet `TOSCHAFF · KOC Link Activity Log` centralizes link-conversion activity from each KOC website. `SUB_ID1` is the KOC key and must be unique per website. Keep the log spreadsheet private to the company; KOC sites write through the Apps Script gateway and do not receive read access.
