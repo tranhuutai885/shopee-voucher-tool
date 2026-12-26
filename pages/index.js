@@ -8,11 +8,7 @@ import PaymentPolicy from '../components/PaymentPolicy';
 const urlPattern = /https?:\/\/[^\s<>"'`]+/gi;
 const trimUrl = (value) => value.replace(/[),.;!?>\]}]+$/g, '');
 const emptyRow = () => ({ url: '', subIds: ['', '', '', ''] });
-const formatErrorDetails = (results) => {
-  const failed = results.filter((item) => item.error);
-  if (!failed.length) return '';
-  return `\n\nLINK LỖI (${failed.length})\n${failed.map((item, index) => `${index + 1}. ${item.url || '(không có URL)'}\n   Lý do: ${item.error}`).join('\n')}`;
-};
+const getErrorDetails = (results) => results.filter((item) => item.error).map((item) => ({ url: item.url || '(không có URL)', reason: item.error }));
 
 export default function Home() {
   const [tab, setTab] = useState('text');
@@ -22,6 +18,7 @@ export default function Home() {
   const [textSubs, setTextSubs] = useState(['', '', '', '']);
   const [output, setOutput] = useState('');
   const [outputHasErrors, setOutputHasErrors] = useState(false);
+  const [errorDetails, setErrorDetails] = useState([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [adminChecked, setAdminChecked] = useState(false);
@@ -85,7 +82,7 @@ export default function Home() {
     const items = tab === 'text'
       ? textUrls.map((url) => ({ url, subIds: textSubs }))
       : bulkUrls.map((row) => ({ url: row.url.trim(), subIds: row.subIds }));
-    setBusy(true); setMessage(''); setOutput(''); setOutputHasErrors(false);
+    setBusy(true); setMessage(''); setOutput(''); setOutputHasErrors(false); setErrorDetails([]);
     try {
       const response = await fetch('/api/shortlink', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, mode: tab, originalText: tab === 'text' ? text : '' }),
@@ -97,10 +94,9 @@ export default function Home() {
       const clientClickToResponseMs = Math.round(performance.now() - clickStartedAt);
       const mapping = new Map(results.map((item) => [item.url, item]));
       const failed = results.filter((item) => item.error).length;
+      setErrorDetails(getErrorDetails(results));
+      setOutputHasErrors(failed > 0);
       let convertedOutput;
-      if (failed) {
-        setOutputHasErrors(true);
-      }
       if (tab === 'text') {
         const convertedText = text.replace(urlPattern, (matched) => {
           const clean = trimUrl(matched); const result = mapping.get(clean) || mapping.get(matched);
@@ -110,8 +106,8 @@ export default function Home() {
       } else {
         convertedOutput = results.map((item) => `${item.url}\t${item.shortLink || item.url}`).join('\n');
       }
-      setOutput(`${convertedOutput}${failed ? formatErrorDetails(results) : ''}`.trim());
-      setMessage(`${failed ? `Xong ${results.length - failed}/${results.length} link; ${failed} link lỗi. Chi tiết nằm trong KẾT QUẢ.` : `Đã chuyển ${results.length} link.`}${data.auditLogged === false ? ' CẢNH BÁO: chưa lưu được log QC, báo Tosch giúp mình.' : ''}`);
+      setOutput(convertedOutput.trim());
+      setMessage(`${failed ? `Xong ${results.length - failed}/${results.length} link; ${failed} link lỗi. Chi tiết bên dưới.` : `Đã chuyển ${results.length} link.`}${data.auditLogged === false ? ' CẢNH BÁO: chưa lưu được log QC, báo Tosch giúp mình.' : ''}`);
       if (data.auditQueued && data.requestId && data.timings) {
         // Best-effort write: don't make the user wait for the timing update.
         fetch('/api/shortlink/timing', {
@@ -132,7 +128,8 @@ export default function Home() {
       const failedItems = items.map((item) => ({ url: item.url, error: error.message }));
       if (!failedItems.length) failedItems.push({ url: '', error: error.message });
       const unchangedContent = tab === 'text' ? text : items.map((item) => item.url).join('\n');
-      setOutput(`${unchangedContent}${formatErrorDetails(failedItems)}`.trim());
+      setOutput(unchangedContent.trim());
+      setErrorDetails(getErrorDetails(failedItems));
       setOutputHasErrors(true);
       setMessage(error.message);
     }
@@ -166,7 +163,7 @@ export default function Home() {
       </header>
       {!['dashboard', 'reconciliation', 'payment'].includes(tab) && <section className="hero"><div className="eyebrow"><i /> CÔNG CỤ CHUYỂN LINK SHOPEE</div><h1>Link của bạn,<br/><em>affiliate của bạn.</em></h1><p>Dán nội dung hoặc nhập nhiều link Shopee để tạo shortlink affiliate kèm SubID.</p></section>}
       <section className={`card ${['dashboard', 'reconciliation', 'payment'].includes(tab) ? 'dashboard-shell' : ''}`}>
-        <div className="tabs"><button className={tab === 'text' ? 'active' : ''} onClick={() => { setTab('text'); setOutput(''); }}>Chuyển đoạn văn bản</button><button className={tab === 'bulk' ? 'active' : ''} onClick={() => { setTab('bulk'); setOutput(''); }}>Tạo hàng loạt</button>{isAdmin && <><button className={tab === 'dashboard' ? 'active' : ''} onClick={() => { setTab('dashboard'); setOutput(''); }}>Dashboard</button><button className={tab === 'reconciliation' ? 'active' : ''} onClick={() => { setTab('reconciliation'); setOutput(''); }}>Đối soát</button><button className={tab === 'payment' ? 'active' : ''} onClick={() => { setTab('payment'); setOutput(''); }}>Thanh toán</button></>}</div>
+        <div className="tabs"><button className={tab === 'text' ? 'active' : ''} onClick={() => { setTab('text'); setOutput(''); setMessage(''); setErrorDetails([]); }}>Chuyển đoạn văn bản</button><button className={tab === 'bulk' ? 'active' : ''} onClick={() => { setTab('bulk'); setOutput(''); setMessage(''); setErrorDetails([]); }}>Tạo hàng loạt</button>{isAdmin && <><button className={tab === 'dashboard' ? 'active' : ''} onClick={() => { setTab('dashboard'); setOutput(''); setMessage(''); setErrorDetails([]); }}>Dashboard</button><button className={tab === 'reconciliation' ? 'active' : ''} onClick={() => { setTab('reconciliation'); setOutput(''); setMessage(''); setErrorDetails([]); }}>Đối soát</button><button className={tab === 'payment' ? 'active' : ''} onClick={() => { setTab('payment'); setOutput(''); setMessage(''); setErrorDetails([]); }}>Thanh toán</button></>}</div>
         {isAdmin && tab === 'dashboard' && <Dashboard />}
         {isAdmin && tab === 'reconciliation' && <><PaymentPolicy /><Reconciliation /></>}
         {isAdmin && tab === 'payment' && <Payment />}
@@ -179,7 +176,7 @@ export default function Home() {
         </>}
         <p className="audit-notice">Tosch lưu nội dung/link, SubID và kết quả tạo link để đối soát và kiểm soát chất lượng.</p>
         <div className="meta-row"><span>{count} link được nhận diện</span><button className="convert" onClick={convert} disabled={!count || busy}>{busy ? 'Đang tạo link…' : '✦  Chuyển đổi link'}</button></div>
-        {message && <div className={`notice${outputHasErrors ? ' notice-error' : ''}`} role="status">{message}</div>}
+        {message && <div className={`notice${outputHasErrors ? ' notice-error' : ''}`} role="status"><div>{message}</div>{errorDetails.length > 0 && <div className="notice-error-details"><b>Link cần kiểm tra</b>{errorDetails.map((item, index) => <div key={`${item.url}-${index}`}><span>{index + 1}. {item.url}</span><span>Lý do: {item.reason}</span></div>)}</div>}</div>}
         {output && <><div className={`result-head${outputHasErrors ? ' result-head-error' : ''}`}><b>KẾT QUẢ</b><button onClick={copy}>▣ Copy</button></div><textarea className={`output-area${outputHasErrors ? ' output-area-error' : ''}`} readOnly value={output}/></>}
         </>}
       </section>
