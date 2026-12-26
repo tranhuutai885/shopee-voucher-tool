@@ -97,18 +97,20 @@ export default function Home() {
       const clientClickToResponseMs = Math.round(performance.now() - clickStartedAt);
       const mapping = new Map(results.map((item) => [item.url, item]));
       const failed = results.filter((item) => item.error).length;
+      let convertedOutput;
       if (failed) {
-        setOutput(formatErrorDetails(results).trim());
         setOutputHasErrors(true);
-      } else if (tab === 'text') {
+      }
+      if (tab === 'text') {
         const convertedText = text.replace(urlPattern, (matched) => {
           const clean = trimUrl(matched); const result = mapping.get(clean) || mapping.get(matched);
           return result?.shortLink ? matched.replace(clean, result.shortLink) : matched;
         });
-        setOutput(convertedText);
+        convertedOutput = convertedText;
       } else {
-        setOutput(results.map((item) => `${item.url}\t${item.shortLink}`).join('\n'));
+        convertedOutput = results.map((item) => `${item.url}\t${item.shortLink || item.url}`).join('\n');
       }
+      setOutput(`${convertedOutput}${failed ? formatErrorDetails(results) : ''}`.trim());
       setMessage(`${failed ? `Xong ${results.length - failed}/${results.length} link; ${failed} link lỗi. Chi tiết nằm trong KẾT QUẢ.` : `Đã chuyển ${results.length} link.`}${data.auditLogged === false ? ' CẢNH BÁO: chưa lưu được log QC, báo Tosch giúp mình.' : ''}`);
       if (data.auditQueued && data.requestId && data.timings) {
         // Best-effort write: don't make the user wait for the timing update.
@@ -127,7 +129,10 @@ export default function Home() {
         }).catch((error) => console.error('Could not save conversion timing.', error));
       }
     } catch (error) {
-      setOutput(formatErrorDetails(items.map((item) => ({ url: item.url, error: error.message })).concat(items.length ? [] : [{ url: '', error: error.message }])).trim());
+      const failedItems = items.map((item) => ({ url: item.url, error: error.message }));
+      if (!failedItems.length) failedItems.push({ url: '', error: error.message });
+      const unchangedContent = tab === 'text' ? text : items.map((item) => item.url).join('\n');
+      setOutput(`${unchangedContent}${formatErrorDetails(failedItems)}`.trim());
       setOutputHasErrors(true);
       setMessage(error.message);
     }

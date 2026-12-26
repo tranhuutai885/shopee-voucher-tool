@@ -1,9 +1,15 @@
 const API_URL = 'https://open-api.affiliate.shopee.vn/graphql';
 const { waitUntil } = require('@vercel/functions');
+const dns = require('dns').promises;
+const http = require('http');
+const https = require('https');
+const net = require('net');
 const SHOPEE_HOST = (host) => host === 'shopee.vn' || host.endsWith('.shopee.vn') || host === 'shope.ee';
-const WRAPPER_HOST = (host) => host === 'daoshopee.com' || host === 'www.daoshopee.com';
-const isWrapperUrl = (value) => {
-  try { return WRAPPER_HOST(new URL(value).hostname.toLowerCase()); }
+const isExternalUrl = (value) => {
+  try {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) && !SHOPEE_HOST(url.hostname.toLowerCase());
+  }
   catch { return false; }
 };
 
@@ -31,6 +37,108 @@ function unwrapShopeeDestination(url) {
   return current;
 }
 
+function isPublicIPv4(address) {
+  const values = address.split('.').map(Number);
+  if (values.length !== 4 || values.some((value) => !Number.isInteger(value) || value < 0 || value > 255)) return false;
+  const [a, b, c] = values;
+  return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) || (a === 192 && b === 88 && c === 99) ||
+    (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+    (a === 203 && b === 0 && c === 113));
+}
+
+function isPublicIPv6(address) {
+  let value = address.toLowerCase().split('%')[0];
+  if (value.startsWith('0:0:0:0:0:ffff:')) value = value.replace(/^0:0:0:0:0:ffff:/, '::ffff:');
+  if (value.startsWith('::ffff:')) {
+    const mapped = value.slice(7);
+    if (mapped.includes('.')) return isPublicIPv4(mapped);
+    const parts = mapped.split(':');
+    if (parts.length === 2) {
+      const high = Number.parseInt(parts[0], 16);
+      const low = Number.parseInt(parts[1], 16);
+      if (Number.isFinite(high) && Number.isFinite(low)) {
+        return isPublicIPv4(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+      }
+    }
+    return false;
+  }
+  // Only permit globally routed unicast (2000::/3); block documentation,
+  // benchmarking, ORCHID, and 6to4 ranges within that allocation.
+  const firstHextet = Number.parseInt(value.split(':')[0] || '0', 16);
+  if (!Number.isFinite(firstHextet) || firstHextet < 0x2000 || firstHextet > 0x3fff) return false;
+  return !/^2001:(db8|0*10|2|20):/.test(value) && !/^2002:/.test(value);
+}
+
+function isPublicAddress(address) {
+  const family = net.isIP(address);
+  if (family === 4) return isPublicIPv4(address);
+  if (family === 6) return isPublicIPv6(address);
+  return false;
+}
+
+async function resolvePublicAddresses(url, deadline) {
+  const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
+  if (!hostname || hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local')) {
+    throw new Error('Link phải trỏ tới domain public.');
+  }
+  if (url.username || url.password || (url.port && url.port !== (url.protocol === 'https:' ? '443' : '80'))) {
+    throw new Error('Link chứa thông tin đăng nhập hoặc cổng không được hỗ trợ.');
+  }
+
+  const family = net.isIP(hostname);
+  let addresses;
+  if (family) {
+    addresses = [{ address: hostname, family }];
+  } else {
+    let timer;
+    try {
+      addresses = await Promise.race([
+        dns.lookup(hostname, { all: true, verbatim: true }),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('dns timeout')), Math.max(1, deadline - Date.now())); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (!addresses.length || addresses.some((entry) => !isPublicAddress(entry.address))) {
+    throw new Error('Domain không trỏ tới địa chỉ public an toàn.');
+  }
+  return addresses;
+}
+
+function requestRedirect(url, addresses, timeoutMs) {
+  const client = url.protocol === 'https:' ? https : http;
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      callback(value);
+    };
+    const pinnedLookup = (_hostname, options, callback) => {
+      if (options?.all) return callback(null, addresses);
+      const address = addresses[0];
+      callback(null, address.address, address.family);
+    };
+    const request = client.request(url, {
+      method: 'GET',
+      lookup: pinnedLookup,
+      servername: net.isIP(url.hostname.replace(/^\[|\]$/g, '')) ? undefined : url.hostname,
+      headers: { 'User-Agent': 'TOSCHAFF-Link-Resolver/1.0', Accept: '*/*' },
+    }, (response) => {
+      const result = { status: response.statusCode || 0, location: response.headers.location || '' };
+      response.destroy();
+      finish(resolve, result);
+    });
+    request.setTimeout(timeoutMs, () => request.destroy(new Error('timeout')));
+    request.once('error', (error) => finish(reject, error));
+    request.end();
+  });
+}
+
 async function resolveOriginUrl(inputUrl) {
   const startedAt = process.hrtime.bigint();
   let current;
@@ -40,57 +148,36 @@ async function resolveOriginUrl(inputUrl) {
     throw new Error('Link không hợp lệ.');
   }
 
-  if (current.protocol !== 'https:') throw new Error('Chỉ nhận link HTTPS.');
-  const host = current.hostname.toLowerCase();
-  if (SHOPEE_HOST(host)) return { url: unwrapShopeeDestination(current).toString(), durationMs: 0 };
-  if (!WRAPPER_HOST(host)) throw new Error('Chỉ nhận link Shopee hoặc link bọc daoshopee.com.');
+  if (!['http:', 'https:'].includes(current.protocol)) throw new Error('Chỉ nhận link HTTP hoặc HTTPS.');
+  if (SHOPEE_HOST(current.hostname.toLowerCase())) {
+    current.protocol = 'https:';
+    return { url: unwrapShopeeDestination(current).toString(), durationMs: 0 };
+  }
 
-  // Resolve only the known wrapper, and inspect each redirect before following it.
-  // This avoids letting user-supplied URLs turn the endpoint into an open fetch proxy.
+  // Resolve any public URL, pin DNS results, then accept only a Shopee destination.
+  const deadline = Date.now() + 5000;
   for (let hop = 0; hop < 5; hop += 1) {
-    if (!WRAPPER_HOST(current.hostname.toLowerCase())) {
-      throw new Error('Link bọc chuyển hướng tới domain không được hỗ trợ.');
-    }
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
-    let response;
+    if (Date.now() >= deadline) throw new Error('Mở link bọc quá thời gian chờ.');
+    const addresses = await resolvePublicAddresses(current, deadline);
     try {
-      response = await fetch(current.toString(), {
-        method: 'GET',
-        redirect: 'manual',
-        signal: controller.signal,
-        headers: { 'User-Agent': 'TOSCHAFF-Link-Resolver/1.0' },
-      });
+      const response = await requestRedirect(current, addresses, Math.max(1, deadline - Date.now()));
+      if (![301, 302, 303, 307, 308].includes(response.status) || !response.location) {
+        throw new Error('Link không chuyển hướng tới trang Shopee.');
+      }
+      let next;
+      try { next = new URL(response.location, current); }
+      catch { throw new Error('Link bọc trả về địa chỉ đích không hợp lệ.'); }
+      if (!['http:', 'https:'].includes(next.protocol)) throw new Error('Link chuyển hướng tới giao thức không được hỗ trợ.');
+      if (SHOPEE_HOST(next.hostname.toLowerCase())) {
+        next.protocol = 'https:';
+        return { url: unwrapShopeeDestination(next).toString(), durationMs: elapsedMs(startedAt) };
+      }
+      current = next;
     } catch (error) {
-      if (error.name === 'AbortError') throw new Error('Mở link bọc quá thời gian chờ.');
-      throw new Error('Không mở được link bọc daoshopee.com.');
-    } finally {
-      clearTimeout(timeout);
+      if (error.message === 'timeout') throw new Error('Mở link bọc quá thời gian chờ.');
+      if (error.message.startsWith('Link ')) throw error;
+      throw new Error('Không mở được link bọc để kiểm tra đích Shopee.');
     }
-
-    const location = response.headers.get('location');
-    try { await response.body?.cancel(); } catch {}
-    if (![301, 302, 303, 307, 308].includes(response.status) || !location) {
-      throw new Error('Link daoshopee.com không trả redirect tới link Shopee.');
-    }
-
-    let next;
-    try {
-      next = new URL(location, current);
-    } catch {
-      throw new Error('Link bọc trả về địa chỉ đích không hợp lệ.');
-    }
-
-    const nextHost = next.hostname.toLowerCase();
-    if (SHOPEE_HOST(nextHost)) {
-      if (next.protocol !== 'https:') next.protocol = 'https:';
-      return { url: unwrapShopeeDestination(next).toString(), durationMs: elapsedMs(startedAt) };
-    }
-    if (next.protocol !== 'https:' || !WRAPPER_HOST(nextHost)) {
-      throw new Error('Link bọc chuyển hướng tới domain không được hỗ trợ.');
-    }
-    current = next;
   }
 
   throw new Error('Link bọc chuyển hướng quá nhiều lần.');
@@ -146,9 +233,9 @@ export default async function handler(req, res) {
     const subIds = Array.isArray(item?.subIds) ? item.subIds.map((id) => String(id || '').trim()) : [];
     let resolvedUrl = '';
     let wrapperResolveMs = 0;
-    const isWrapped = isWrapperUrl(url);
+    const hasExternalInput = isExternalUrl(url);
     const wrapperStartedAt = process.hrtime.bigint();
-    if (isWrapped) {
+    if (hasExternalInput) {
       wrappedInputCount += 1;
       if (firstWrapperStartAt === null || wrapperStartedAt < firstWrapperStartAt) firstWrapperStartAt = wrapperStartedAt;
     }
@@ -157,10 +244,10 @@ export default async function handler(req, res) {
     try {
       resolved = await resolveOriginUrl(url);
     } catch (error) {
-      wrapperResolveMs = isWrapped ? elapsedMs(wrapperStartedAt) : 0;
+      wrapperResolveMs = hasExternalInput ? elapsedMs(wrapperStartedAt) : 0;
       return { url, resolvedUrl, subIds, error: error.message, wrapperResolveMs, shopeeApiMs: 0 };
     } finally {
-      if (isWrapped) {
+      if (hasExternalInput) {
         const wrapperEndedAt = process.hrtime.bigint();
         if (lastWrapperEndAt === null || wrapperEndedAt > lastWrapperEndAt) lastWrapperEndAt = wrapperEndedAt;
       }
