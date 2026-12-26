@@ -1,4 +1,5 @@
 const API_URL = 'https://open-api.affiliate.shopee.vn/graphql';
+const { waitUntil } = require('@vercel/functions');
 const SHOPEE_HOST = (host) => host === 'shopee.vn' || host.endsWith('.shopee.vn') || host === 'shope.ee';
 const WRAPPER_HOST = (host) => host === 'daoshopee.com' || host === 'www.daoshopee.com';
 
@@ -175,56 +176,63 @@ export default async function handler(req, res) {
   const shopeeApiWallMs = firstShopeeApiAt === null || lastShopeeApiAt === null
     ? 0
     : Math.max(0, Math.round(Number(lastShopeeApiAt - firstShopeeApiAt) / 1e6));
-  let auditLogged = false;
-  let appsScriptLogRoundtripMs = 0;
   const gatewayUrl = env.DASHBOARD_GATEWAY_URL;
   const gatewayToken = env.DASHBOARD_GATEWAY_TOKEN;
+  const auditQueued = Boolean(gatewayUrl && gatewayToken);
 
-  if (gatewayUrl && gatewayToken) {
-    const logStartedAt = process.hrtime.bigint();
-    try {
-      const logUrl = new URL(gatewayUrl);
-      logUrl.searchParams.set('token', gatewayToken);
-      const logResponse = await fetch(logUrl.toString(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'log_shortlink_request',
-          request: {
-            requestId,
-            createdAt,
-            kocSubId1: env.SUB_ID1,
-            mode: req.body?.mode === 'text' ? 'text' : 'bulk',
-            originalText: req.body?.mode === 'text' ? String(req.body?.originalText || '') : '',
-            inputCount: results.length,
-            resultSummary: `${results.filter((item) => item.shortLink).length} success, ${results.filter((item) => item.error).length} failed`,
-            shopeeApiWallMs,
-          },
-          links: results.map((item, index) => ({
-            requestId,
-            createdAt,
-            kocSubId1: env.SUB_ID1,
-            mode: req.body?.mode === 'text' ? 'text' : 'bulk',
-            itemIndex: index + 1,
-            originalUrl: item.url,
-            resolvedUrl: item.resolvedUrl || '',
-            subIds: item.subIds,
-            shortLink: item.shortLink || '',
-            status: item.shortLink ? 'success' : 'failed',
-            errorMessage: item.error || '',
-            wrapperResolveMs: item.wrapperResolveMs || 0,
-            shopeeApiMs: item.shopeeApiMs || 0,
-          })),
-        }),
-      });
-      const logResult = await logResponse.json();
-      auditLogged = logResponse.ok && logResult?.ok === true;
-      if (!auditLogged) console.error('Central KOC activity log rejected request', logResponse.status);
-    } catch (error) {
-      console.error('Central KOC activity log failed', error);
-    } finally {
-      appsScriptLogRoundtripMs = elapsedMs(logStartedAt);
-    }
+  if (auditQueued) {
+    const logPromise = (async () => {
+      const logStartedAt = process.hrtime.bigint();
+      try {
+        const logUrl = new URL(gatewayUrl);
+        logUrl.searchParams.set('token', gatewayToken);
+        const logResponse = await fetch(logUrl.toString(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'log_shortlink_request',
+            request: {
+              requestId,
+              createdAt,
+              kocSubId1: env.SUB_ID1,
+              mode: req.body?.mode === 'text' ? 'text' : 'bulk',
+              originalText: req.body?.mode === 'text' ? String(req.body?.originalText || '') : '',
+              inputCount: results.length,
+              resultSummary: `${results.filter((item) => item.shortLink).length} success, ${results.filter((item) => item.error).length} failed`,
+              shopeeApiWallMs,
+            },
+            links: results.map((item, index) => ({
+              requestId,
+              createdAt,
+              kocSubId1: env.SUB_ID1,
+              mode: req.body?.mode === 'text' ? 'text' : 'bulk',
+              itemIndex: index + 1,
+              originalUrl: item.url,
+              resolvedUrl: item.resolvedUrl || '',
+              subIds: item.subIds,
+              shortLink: item.shortLink || '',
+              status: item.shortLink ? 'success' : 'failed',
+              errorMessage: item.error || '',
+              wrapperResolveMs: item.wrapperResolveMs || 0,
+              shopeeApiMs: item.shopeeApiMs || 0,
+            })),
+          }),
+        });
+        const logResult = await logResponse.json();
+        if (!logResponse.ok || logResult?.ok !== true) {
+          console.error('Central KOC activity log rejected request', logResponse.status, requestId);
+          return;
+        }
+        console.info('shortlink_audit_timing', JSON.stringify({
+          requestId,
+          appsScriptLogRoundtripMs: elapsedMs(logStartedAt),
+          linksLogged: results.length,
+        }));
+      } catch (error) {
+        console.error('Central KOC activity log failed', requestId, error);
+      }
+    })();
+    waitUntil(logPromise);
   } else {
     console.error('Central KOC activity log is not configured');
   }
@@ -233,14 +241,15 @@ export default async function handler(req, res) {
     requestId,
     count: results.length,
     shopeeApiWallMs,
-    appsScriptLogRoundtripMs,
+    auditQueued,
     successCount: results.filter((item) => item.shortLink).length,
   }));
 
   return res.status(200).json({
     requestId,
     results,
-    auditLogged,
-    timings: { shopeeApiWallMs, appsScriptLogRoundtripMs },
+    auditQueued,
+    auditLogged: auditQueued ? null : false,
+    timings: { shopeeApiWallMs },
   });
 }
