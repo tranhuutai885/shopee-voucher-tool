@@ -17,7 +17,7 @@ export default function Home() {
   const [subId1, setSubId1] = useState('Đang tải…');
   const [textSubs, setTextSubs] = useState(['', '', '', '']);
   const [output, setOutput] = useState('');
-  const [outputHasErrors, setOutputHasErrors] = useState(false);
+  const [hasErrors, setHasErrors] = useState(false);
   const [errorDetails, setErrorDetails] = useState([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -82,7 +82,7 @@ export default function Home() {
     const items = tab === 'text'
       ? textUrls.map((url) => ({ url, subIds: textSubs }))
       : bulkUrls.map((row) => ({ url: row.url.trim(), subIds: row.subIds }));
-    setBusy(true); setMessage(''); setOutput(''); setOutputHasErrors(false); setErrorDetails([]);
+    setBusy(true); setMessage(''); setOutput(''); setHasErrors(false); setErrorDetails([]);
     try {
       const response = await fetch('/api/shortlink', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, mode: tab, originalText: tab === 'text' ? text : '' }),
@@ -95,7 +95,7 @@ export default function Home() {
       const mapping = new Map(results.map((item) => [item.url, item]));
       const failed = results.filter((item) => item.error).length;
       setErrorDetails(getErrorDetails(results));
-      setOutputHasErrors(failed > 0);
+      setHasErrors(failed > 0);
       let convertedOutput;
       if (tab === 'text') {
         const convertedText = text.replace(urlPattern, (matched) => {
@@ -107,7 +107,7 @@ export default function Home() {
         convertedOutput = results.map((item) => `${item.url}\t${item.shortLink || item.url}`).join('\n');
       }
       setOutput(convertedOutput.trim());
-      setMessage(`${failed ? `Xong ${results.length - failed}/${results.length} link; ${failed} link lỗi. Chi tiết bên dưới.` : `Đã chuyển ${results.length} link.`}${data.auditLogged === false ? ' CẢNH BÁO: chưa lưu được log QC, báo Tosch giúp mình.' : ''}`);
+      setMessage(`${failed ? `Xong ${results.length - failed}/${results.length} link; ${failed} link lỗi.` : `Đã chuyển ${results.length} link.`}${data.auditLogged === false ? ' CẢNH BÁO: chưa lưu được log QC, báo Tosch giúp mình.' : ''}`);
       if (data.auditQueued && data.requestId && data.timings) {
         // Best-effort write: don't make the user wait for the timing update.
         fetch('/api/shortlink/timing', {
@@ -130,7 +130,7 @@ export default function Home() {
       const unchangedContent = tab === 'text' ? text : items.map((item) => item.url).join('\n');
       setOutput(unchangedContent.trim());
       setErrorDetails(getErrorDetails(failedItems));
-      setOutputHasErrors(true);
+      setHasErrors(true);
       setMessage(error.message);
     }
     finally { setBusy(false); }
@@ -176,8 +176,8 @@ export default function Home() {
         </>}
         <p className="audit-notice">Tosch lưu nội dung/link, SubID và kết quả tạo link để đối soát và kiểm soát chất lượng.</p>
         <div className="meta-row"><span>{count} link được nhận diện</span><button className="convert" onClick={convert} disabled={!count || busy}>{busy ? 'Đang tạo link…' : '✦  Chuyển đổi link'}</button></div>
-        {message && <div className={`notice${outputHasErrors ? ' notice-error' : ''}`} role="status"><div>{message}</div>{errorDetails.length > 0 && <div className="notice-error-details"><b>Link cần kiểm tra</b>{errorDetails.map((item, index) => <div key={`${item.url}-${index}`}><span>{index + 1}. {item.url}</span><span>Lý do: {item.reason}</span></div>)}</div>}</div>}
-        {output && <><div className={`result-head${outputHasErrors ? ' result-head-error' : ''}`}><b>KẾT QUẢ</b><button onClick={copy}>▣ Copy</button></div><textarea className={`output-area${outputHasErrors ? ' output-area-error' : ''}`} readOnly value={output}/></>}
+        {message && <div className={`notice${hasErrors ? ' notice-error' : ''}`} role="status"><div>{message}</div>{errorDetails.length > 0 && <div className="notice-error-details"><b>Link cần kiểm tra (BỎ QUA nếu không phải link Shopee):</b>{errorDetails.map((item, index) => <div key={`${item.url}-${index}`}><span>{index + 1}. {item.url}</span><span>Lý do: {item.reason}</span></div>)}</div>}</div>}
+        {output && <><div className="result-head"><b>KẾT QUẢ</b><button onClick={copy}>▣ Copy</button></div><textarea className="output-area" readOnly value={output}/></>}
         </>}
       </section>
       <footer>TOSCHAFF · Công cụ nội bộ</footer>
