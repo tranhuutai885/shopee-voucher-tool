@@ -8,6 +8,11 @@ import PaymentPolicy from '../components/PaymentPolicy';
 const urlPattern = /https?:\/\/[^\s<>"'`]+/gi;
 const trimUrl = (value) => value.replace(/[),.;!?>\]}]+$/g, '');
 const emptyRow = () => ({ url: '', subIds: ['', '', '', ''] });
+const formatErrorDetails = (results) => {
+  const failed = results.filter((item) => item.error);
+  if (!failed.length) return '';
+  return `\n\nLINK LỖI (${failed.length})\n${failed.map((item, index) => `${index + 1}. ${item.url || '(không có URL)'}\n   Lý do: ${item.error}`).join('\n')}`;
+};
 
 export default function Home() {
   const [tab, setTab] = useState('text');
@@ -75,6 +80,7 @@ export default function Home() {
   const updateRowSub = (rowIndex, subIndex, value) => setRows((old) => old.map((row, i) => i === rowIndex ? { ...row, subIds: row.subIds.map((id, j) => j === subIndex ? value : id) } : row));
 
   async function convert() {
+    const clickStartedAt = performance.now();
     const items = tab === 'text'
       ? textUrls.map((url) => ({ url, subIds: textSubs }))
       : bulkUrls.map((row) => ({ url: row.url.trim(), subIds: row.subIds }));
@@ -85,18 +91,42 @@ export default function Home() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Không thể tạo shortlink.');
-      const mapping = new Map(data.results.map((item) => [item.url, item]));
+      const results = Array.isArray(data.results) ? data.results : [];
+      if (!results.length) throw new Error('API không trả kết quả cho các link đã gửi.');
+      const clientClickToResponseMs = Math.round(performance.now() - clickStartedAt);
+      const mapping = new Map(results.map((item) => [item.url, item]));
       if (tab === 'text') {
-        setOutput(text.replace(urlPattern, (matched) => {
+        const convertedText = text.replace(urlPattern, (matched) => {
           const clean = trimUrl(matched); const result = mapping.get(clean) || mapping.get(matched);
           return result?.shortLink ? matched.replace(clean, result.shortLink) : matched;
-        }));
+        });
+        setOutput(convertedText + formatErrorDetails(results));
       } else {
-        setOutput(data.results.map((item) => item.shortLink ? `${item.url}\t${item.shortLink}` : `${item.url}\t❌ ${item.error}`).join('\n'));
+        const successfulLines = results.filter((item) => item.shortLink).map((item) => `${item.url}\t${item.shortLink}`);
+        setOutput(successfulLines.join('\n') + formatErrorDetails(results));
       }
-      const failed = data.results.filter((item) => item.error).length;
-      setMessage(`${failed ? `Xong ${data.results.length - failed}/${data.results.length} link; ${failed} link lỗi.` : `Đã chuyển ${data.results.length} link.`}${data.auditLogged === false ? ' CẢNH BÁO: chưa lưu được log QC, báo Tosch giúp mình.' : ''}`);
-    } catch (error) { setMessage(error.message); }
+      const failed = results.filter((item) => item.error).length;
+      setMessage(`${failed ? `Xong ${results.length - failed}/${results.length} link; ${failed} link lỗi. Chi tiết nằm trong KẾT QUẢ.` : `Đã chuyển ${results.length} link.`}${data.auditLogged === false ? ' CẢNH BÁO: chưa lưu được log QC, báo Tosch giúp mình.' : ''}`);
+      if (data.auditLogged && data.requestId && data.timings) {
+        // Best-effort write: don't make the user wait for the timing update.
+        fetch('/api/shortlink/timing', {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            requestId: data.requestId,
+            clientClickToResponseMs,
+            shopeeApiWallMs: data.timings.shopeeApiWallMs,
+            appsScriptLogRoundtripMs: data.timings.appsScriptLogRoundtripMs,
+          }),
+        }).then((timingResponse) => {
+          if (!timingResponse.ok) console.error('Could not save conversion timing.');
+        }).catch((error) => console.error('Could not save conversion timing.', error));
+      }
+    } catch (error) {
+      setOutput(formatErrorDetails(items.map((item) => ({ url: item.url, error: error.message }))));
+      setMessage(error.message);
+    }
     finally { setBusy(false); }
   }
 
