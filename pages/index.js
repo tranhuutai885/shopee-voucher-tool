@@ -21,6 +21,7 @@ export default function Home() {
   const [subId1, setSubId1] = useState('Đang tải…');
   const [textSubs, setTextSubs] = useState(['', '', '', '']);
   const [output, setOutput] = useState('');
+  const [outputHasErrors, setOutputHasErrors] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [adminChecked, setAdminChecked] = useState(false);
@@ -84,7 +85,7 @@ export default function Home() {
     const items = tab === 'text'
       ? textUrls.map((url) => ({ url, subIds: textSubs }))
       : bulkUrls.map((row) => ({ url: row.url.trim(), subIds: row.subIds }));
-    setBusy(true); setMessage(''); setOutput('');
+    setBusy(true); setMessage(''); setOutput(''); setOutputHasErrors(false);
     try {
       const response = await fetch('/api/shortlink', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, mode: tab, originalText: tab === 'text' ? text : '' }),
@@ -95,17 +96,19 @@ export default function Home() {
       if (!results.length) throw new Error('API không trả kết quả cho các link đã gửi.');
       const clientClickToResponseMs = Math.round(performance.now() - clickStartedAt);
       const mapping = new Map(results.map((item) => [item.url, item]));
-      if (tab === 'text') {
+      const failed = results.filter((item) => item.error).length;
+      if (failed) {
+        setOutput(formatErrorDetails(results).trim());
+        setOutputHasErrors(true);
+      } else if (tab === 'text') {
         const convertedText = text.replace(urlPattern, (matched) => {
           const clean = trimUrl(matched); const result = mapping.get(clean) || mapping.get(matched);
           return result?.shortLink ? matched.replace(clean, result.shortLink) : matched;
         });
-        setOutput(convertedText + formatErrorDetails(results));
+        setOutput(convertedText);
       } else {
-        const successfulLines = results.filter((item) => item.shortLink).map((item) => `${item.url}\t${item.shortLink}`);
-        setOutput(successfulLines.join('\n') + formatErrorDetails(results));
+        setOutput(results.map((item) => `${item.url}\t${item.shortLink}`).join('\n'));
       }
-      const failed = results.filter((item) => item.error).length;
       setMessage(`${failed ? `Xong ${results.length - failed}/${results.length} link; ${failed} link lỗi. Chi tiết nằm trong KẾT QUẢ.` : `Đã chuyển ${results.length} link.`}${data.auditLogged === false ? ' CẢNH BÁO: chưa lưu được log QC, báo Tosch giúp mình.' : ''}`);
       if (data.auditQueued && data.requestId && data.timings) {
         // Best-effort write: don't make the user wait for the timing update.
@@ -124,7 +127,8 @@ export default function Home() {
         }).catch((error) => console.error('Could not save conversion timing.', error));
       }
     } catch (error) {
-      setOutput(formatErrorDetails(items.map((item) => ({ url: item.url, error: error.message }))));
+      setOutput(formatErrorDetails(items.map((item) => ({ url: item.url, error: error.message })).concat(items.length ? [] : [{ url: '', error: error.message }])).trim());
+      setOutputHasErrors(true);
       setMessage(error.message);
     }
     finally { setBusy(false); }
@@ -170,8 +174,8 @@ export default function Home() {
         </>}
         <p className="audit-notice">Tosch lưu nội dung/link, SubID và kết quả tạo link để đối soát và kiểm soát chất lượng.</p>
         <div className="meta-row"><span>{count} link được nhận diện</span><button className="convert" onClick={convert} disabled={!count || busy}>{busy ? 'Đang tạo link…' : '✦  Chuyển đổi link'}</button></div>
-        {message && <div className="notice" role="status">{message}</div>}
-        {output && <><div className="result-head"><b>KẾT QUẢ</b><button onClick={copy}>▣ Copy</button></div><textarea className="output-area" readOnly value={output}/></>}
+        {message && <div className={`notice${outputHasErrors ? ' notice-error' : ''}`} role="status">{message}</div>}
+        {output && <><div className={`result-head${outputHasErrors ? ' result-head-error' : ''}`}><b>KẾT QUẢ</b><button onClick={copy}>▣ Copy</button></div><textarea className={`output-area${outputHasErrors ? ' output-area-error' : ''}`} readOnly value={output}/></>}
         </>}
       </section>
       <footer>TOSCHAFF · Công cụ nội bộ</footer>
