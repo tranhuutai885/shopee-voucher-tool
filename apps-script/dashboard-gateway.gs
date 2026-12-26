@@ -15,13 +15,52 @@ function doPost(e) {
 
   try {
     const body = JSON.parse(e?.postData?.contents || '{}');
-    if (body.action !== 'log_shortlink_request' || !body.request?.requestId || !Array.isArray(body.links)) {
-      return jsonOutput({ ok: false, error: 'Invalid log payload.' });
-    }
     const logBook = SpreadsheetApp.openById(KOC_ACTIVITY_LOG_SHEET_ID);
     const requestsSheet = logBook.getSheetByName('Requests');
     const linksSheet = logBook.getSheetByName('Links');
-    if (!requestsSheet || !linksSheet) throw new Error('Central log tabs missing.');
+    if (!requestsSheet) throw new Error('Requests tab missing.');
+
+    if (body.action === 'update_shortlink_timing') {
+      const requestId = String(body.requestId || '').trim();
+      const timings = body.timings || {};
+      if (!/^[0-9a-f-]{36}$/i.test(requestId)) {
+        return jsonOutput({ ok: false, error: 'Invalid request ID.' });
+      }
+
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        const lock = LockService.getScriptLock();
+        lock.waitLock(10000);
+        let updated = false;
+        try {
+          const lastRow = requestsSheet.getLastRow();
+          if (lastRow >= 2) {
+            const match = requestsSheet
+              .getRange(2, 1, lastRow - 1, 1)
+              .createTextFinder(requestId)
+              .matchEntireCell(true)
+              .findNext();
+            if (match) {
+              requestsSheet.getRange(match.getRow(), 8, 1, 3).setValues([[
+                safeDurationMs_(timings.clientClickToResponseMs),
+                safeDurationMs_(timings.wrapperResolveWallMs),
+                safeDurationMs_(timings.shopeeApiWallMs)
+              ]]);
+              updated = true;
+            }
+          }
+        } finally {
+          lock.releaseLock();
+        }
+        if (updated) return jsonOutput({ ok: true, requestId: requestId });
+        if (attempt < 19) Utilities.sleep(200);
+      }
+      return jsonOutput({ ok: false, error: 'Request log not found.' });
+    }
+
+    if (body.action !== 'log_shortlink_request' || !body.request?.requestId || !Array.isArray(body.links)) {
+      return jsonOutput({ ok: false, error: 'Invalid log payload.' });
+    }
+    if (!linksSheet) throw new Error('Links tab missing.');
 
     const request = body.request;
     const lock = LockService.getScriptLock();
@@ -30,16 +69,16 @@ function doPost(e) {
       requestsSheet.appendRow([
         safeLogCell_(request.requestId), safeLogCell_(request.createdAt), safeLogCell_(request.kocSubId1),
         safeLogCell_(request.mode), safeLogCell_(request.originalText), Number(request.inputCount) || 0,
-        safeLogCell_(request.resultSummary)
+        safeLogCell_(request.resultSummary), '', safeDurationMs_(request.wrapperResolveWallMs), safeDurationMs_(request.shopeeApiWallMs)
       ]);
       if (body.links.length) {
         const values = body.links.map(item => {
           const ids = Array.isArray(item.subIds) ? item.subIds : [];
           return [
-            item.requestId, item.createdAt, item.kocSubId1, item.mode, Number(item.itemIndex) || 0,
-            item.originalUrl, ids[0] || '', ids[1] || '', ids[2] || '', ids[3] || '',
-            item.shortLink || '', item.status || '', item.errorMessage || ''
-          ].map(safeLogCell_);
+            safeLogCell_(item.requestId), safeLogCell_(item.createdAt), safeLogCell_(item.kocSubId1), safeLogCell_(item.mode), Number(item.itemIndex) || 0,
+            safeLogCell_(item.originalUrl), safeLogCell_(ids[0] || ''), safeLogCell_(ids[1] || ''), safeLogCell_(ids[2] || ''), safeLogCell_(ids[3] || ''),
+            safeLogCell_(item.shortLink || ''), safeLogCell_(item.status || ''), safeLogCell_(item.errorMessage || '')
+          ];
         });
         linksSheet.getRange(linksSheet.getLastRow() + 1, 1, values.length, values[0].length).setValues(values);
       }
@@ -56,6 +95,14 @@ function doPost(e) {
 function safeLogCell_(value) {
   const text = String(value == null ? '' : value);
   return /^[=+@]/.test(text) ? "'" + text : text;
+}
+
+function safeDurationMs_(value) {
+  if (value === null || value === undefined || value === '') return '';
+  const duration = Number(value);
+  return Number.isFinite(duration) && duration >= 0 && duration <= 600000
+    ? Math.round(duration)
+    : '';
 }
 
 function doGet(e) {

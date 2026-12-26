@@ -2,6 +2,10 @@ const API_URL = 'https://open-api.affiliate.shopee.vn/graphql';
 const { waitUntil } = require('@vercel/functions');
 const SHOPEE_HOST = (host) => host === 'shopee.vn' || host.endsWith('.shopee.vn') || host === 'shope.ee';
 const WRAPPER_HOST = (host) => host === 'daoshopee.com' || host === 'www.daoshopee.com';
+const isWrapperUrl = (value) => {
+  try { return WRAPPER_HOST(new URL(value).hostname.toLowerCase()); }
+  catch { return false; }
+};
 
 function signature(appId, timestamp, payload, secret) {
   const crypto = require('crypto');
@@ -133,46 +137,53 @@ export default async function handler(req, res) {
   const createdAt = new Date().toISOString();
   let firstShopeeApiAt = null;
   let lastShopeeApiAt = null;
+  let firstWrapperStartAt = null;
+  let lastWrapperEndAt = null;
+  let wrappedInputCount = 0;
 
   const results = await Promise.all(items.map(async (item) => {
     const url = String(item?.url || '').trim();
     const subIds = Array.isArray(item?.subIds) ? item.subIds.map((id) => String(id || '').trim()) : [];
     let resolvedUrl = '';
     let wrapperResolveMs = 0;
+    const isWrapped = isWrapperUrl(url);
+    const wrapperStartedAt = process.hrtime.bigint();
+    if (isWrapped) {
+      wrappedInputCount += 1;
+      if (firstWrapperStartAt === null || wrapperStartedAt < firstWrapperStartAt) firstWrapperStartAt = wrapperStartedAt;
+    }
+
+    let resolved;
     try {
-      const resolved = await resolveOriginUrl(url);
-      resolvedUrl = resolved.url;
-      wrapperResolveMs = resolved.durationMs;
-      const apiStartedAt = process.hrtime.bigint();
-      if (firstShopeeApiAt === null || apiStartedAt < firstShopeeApiAt) firstShopeeApiAt = apiStartedAt;
-      try {
-        const shortLink = await createShortLink(resolved.url, [env.SUB_ID1, ...subIds], env);
-        return {
-          url,
-          resolvedUrl,
-          subIds,
-          shortLink,
-          wrapperResolveMs,
-          shopeeApiMs: elapsedMs(apiStartedAt),
-        };
-      } catch (error) {
-        return {
-          url,
-          resolvedUrl,
-          subIds,
-          error: error.message,
-          wrapperResolveMs,
-          shopeeApiMs: elapsedMs(apiStartedAt),
-        };
-      } finally {
-        const apiEndedAt = process.hrtime.bigint();
-        if (lastShopeeApiAt === null || apiEndedAt > lastShopeeApiAt) lastShopeeApiAt = apiEndedAt;
-      }
+      resolved = await resolveOriginUrl(url);
     } catch (error) {
+      wrapperResolveMs = isWrapped ? elapsedMs(wrapperStartedAt) : 0;
       return { url, resolvedUrl, subIds, error: error.message, wrapperResolveMs, shopeeApiMs: 0 };
+    } finally {
+      if (isWrapped) {
+        const wrapperEndedAt = process.hrtime.bigint();
+        if (lastWrapperEndAt === null || wrapperEndedAt > lastWrapperEndAt) lastWrapperEndAt = wrapperEndedAt;
+      }
+    }
+
+    resolvedUrl = resolved.url;
+    wrapperResolveMs = resolved.durationMs;
+    const apiStartedAt = process.hrtime.bigint();
+    if (firstShopeeApiAt === null || apiStartedAt < firstShopeeApiAt) firstShopeeApiAt = apiStartedAt;
+    try {
+      const shortLink = await createShortLink(resolved.url, [env.SUB_ID1, ...subIds], env);
+      return { url, resolvedUrl, subIds, shortLink, wrapperResolveMs, shopeeApiMs: elapsedMs(apiStartedAt) };
+    } catch (error) {
+      return { url, resolvedUrl, subIds, error: error.message, wrapperResolveMs, shopeeApiMs: elapsedMs(apiStartedAt) };
+    } finally {
+      const apiEndedAt = process.hrtime.bigint();
+      if (lastShopeeApiAt === null || apiEndedAt > lastShopeeApiAt) lastShopeeApiAt = apiEndedAt;
     }
   }));
 
+  const wrapperResolveWallMs = firstWrapperStartAt === null || lastWrapperEndAt === null
+    ? null
+    : Math.max(0, Math.round(Number(lastWrapperEndAt - firstWrapperStartAt) / 1e6));
   const shopeeApiWallMs = firstShopeeApiAt === null || lastShopeeApiAt === null
     ? 0
     : Math.max(0, Math.round(Number(lastShopeeApiAt - firstShopeeApiAt) / 1e6));
@@ -182,7 +193,6 @@ export default async function handler(req, res) {
 
   if (auditQueued) {
     const logPromise = (async () => {
-      const logStartedAt = process.hrtime.bigint();
       try {
         const logUrl = new URL(gatewayUrl);
         logUrl.searchParams.set('token', gatewayToken);
@@ -199,6 +209,7 @@ export default async function handler(req, res) {
               originalText: req.body?.mode === 'text' ? String(req.body?.originalText || '') : '',
               inputCount: results.length,
               resultSummary: `${results.filter((item) => item.shortLink).length} success, ${results.filter((item) => item.error).length} failed`,
+              wrapperResolveWallMs,
               shopeeApiWallMs,
             },
             links: results.map((item, index) => ({
@@ -208,13 +219,10 @@ export default async function handler(req, res) {
               mode: req.body?.mode === 'text' ? 'text' : 'bulk',
               itemIndex: index + 1,
               originalUrl: item.url,
-              resolvedUrl: item.resolvedUrl || '',
               subIds: item.subIds,
               shortLink: item.shortLink || '',
               status: item.shortLink ? 'success' : 'failed',
               errorMessage: item.error || '',
-              wrapperResolveMs: item.wrapperResolveMs || 0,
-              shopeeApiMs: item.shopeeApiMs || 0,
             })),
           }),
         });
@@ -223,11 +231,6 @@ export default async function handler(req, res) {
           console.error('Central KOC activity log rejected request', logResponse.status, requestId);
           return;
         }
-        console.info('shortlink_audit_timing', JSON.stringify({
-          requestId,
-          appsScriptLogRoundtripMs: elapsedMs(logStartedAt),
-          linksLogged: results.length,
-        }));
       } catch (error) {
         console.error('Central KOC activity log failed', requestId, error);
       }
@@ -240,6 +243,8 @@ export default async function handler(req, res) {
   console.info('shortlink_timing', JSON.stringify({
     requestId,
     count: results.length,
+    wrapperInputCount: wrappedInputCount,
+    wrapperResolveWallMs,
     shopeeApiWallMs,
     auditQueued,
     successCount: results.filter((item) => item.shortLink).length,
@@ -250,6 +255,6 @@ export default async function handler(req, res) {
     results,
     auditQueued,
     auditLogged: auditQueued ? null : false,
-    timings: { shopeeApiWallMs },
+    timings: { wrapperResolveWallMs, shopeeApiWallMs },
   });
 }

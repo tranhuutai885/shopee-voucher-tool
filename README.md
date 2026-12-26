@@ -45,7 +45,9 @@ Everyone who receives the shared admin code can access the admin tabs. Rotating 
 
 The company-owned spreadsheet `TOSCHAFF · KOC Link Activity Log` centralizes link-conversion activity from each KOC website. `SUB_ID1` is the KOC key and must be unique per website. Keep the log spreadsheet private to the company; KOC sites write through the Apps Script gateway and do not receive read access.
 
-- `Requests`: one row per conversion action. Text mode stores the original pasted text in full, plus request time, KOC SubID1, link count, and result summary.
+- `Requests`: one row per conversion action. Text mode stores the original pasted text in full, plus request time, KOC SubID1, link count, and result summary. Columns H:J contain click-to-response, wrapper-resolution wall time (blank when no wrapper link is present), and Shopee API wall time, in milliseconds.
 - `Links`: one row per submitted URL with SubID2–5, generated shortlink or error, and the same request ID.
+
+The link converter accepts direct Shopee Vietnam links and `daoshopee.com` links that return an HTTPS redirect to a Shopee domain. It resolves the wrapper on the server with a five-second timeout and rejects redirects to unrelated domains. After Shopee returns the shortlinks, Vercel returns the result and records the QC request asynchronously with `waitUntil`.
 
 The UI tells users that submitted text, links, SubIDs, and conversion outcomes are logged for QC. The server sends the log to Apps Script using the existing gateway token. `DASHBOARD_GATEWAY_URL` and `DASHBOARD_GATEWAY_TOKEN` must be configured in Vercel. To onboard a KOC, give their Vercel deployment a unique `SUB_ID1`; that value is the central log join key. Archive old log rows before the spreadsheet approaches its cell limit, then migrate archived data to BigQuery if needed.

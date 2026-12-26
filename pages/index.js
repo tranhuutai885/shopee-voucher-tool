@@ -107,7 +107,7 @@ export default function Home() {
       }
       const failed = results.filter((item) => item.error).length;
       setMessage(`${failed ? `Xong ${results.length - failed}/${results.length} link; ${failed} link lỗi. Chi tiết nằm trong KẾT QUẢ.` : `Đã chuyển ${results.length} link.`}${data.auditLogged === false ? ' CẢNH BÁO: chưa lưu được log QC, báo Tosch giúp mình.' : ''}`);
-      if (data.auditLogged && data.requestId && data.timings) {
+      if (data.auditQueued && data.requestId && data.timings) {
         // Best-effort write: don't make the user wait for the timing update.
         fetch('/api/shortlink/timing', {
           method: 'POST',
@@ -116,8 +116,8 @@ export default function Home() {
           body: JSON.stringify({
             requestId: data.requestId,
             clientClickToResponseMs,
+            wrapperResolveWallMs: data.timings.wrapperResolveWallMs,
             shopeeApiWallMs: data.timings.shopeeApiWallMs,
-            appsScriptLogRoundtripMs: data.timings.appsScriptLogRoundtripMs,
           }),
         }).then((timingResponse) => {
           if (!timingResponse.ok) console.error('Could not save conversion timing.');
